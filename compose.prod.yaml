@@ -1,0 +1,10 @@
+name: ${COMPOSE_PROJECT_NAME:?Set a unique production COMPOSE_PROJECT_NAME in deploy/production/.env}
+
+services:
+  srs:
+    restart: always
+    ports:
+      - target: 1935
+        published: "${SRS_RTMP_PORT:?Set SRS_RTMP_PORT in the production environment file}"
+        host_ip: "${SRS_RTMP_BIND_ADDRESS:?Set SRS_RTMP_BIND_ADDRESS in the production environment file}"
+        protocol: tcp

@@ -1,0 +1,9 @@
+name: ${COMPOSE_PROJECT_NAME:?Set a unique development COMPOSE_PROJECT_NAME in deploy/dev/.env}
+
+services:
+  srs:
+    ports:
+      - target: 1935
+        published: "${SRS_RTMP_PORT:-1935}"
+        host_ip: "${SRS_RTMP_BIND_ADDRESS:-127.0.0.1}"
+        protocol: tcp
