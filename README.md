@@ -89,11 +89,42 @@ All environments use these same immutable references; neither image is
 rebuilt.
 
 SRS owns RTMP/RTMPS, SRT, WHIP, HLS, and WHEP/WebRTC. MediaMTX accepts
-RTSP/RTSPS publishers on TCP 8554/8322 and forwards each `<app>/<stream>`
-path to `rtmp://srs:1935/<app>/<stream>` using its native forwarder. The
-MediaMTX service does not publish RTMP, HLS, WebRTC, SRT, or management
-listeners. See [`infra/srs/README.md`](infra/srs/README.md) and
+RTSP/RTSPS **Publisher Push** on TCP 8554/8322 and supports **Media Pull**
+from external RTSP/RTSPS sources, forwarding each `<app>/<stream>` path to
+`rtmp://srs:1935/<app>/<stream>` using its native forwarder over the private
+Compose network. The MediaMTX service does not publish RTMP, HLS, WebRTC, SRT,
+or management listeners. See [`infra/srs/README.md`](infra/srs/README.md) and
 [`infra/mediamtx/README.md`](infra/mediamtx/README.md) for all endpoints.
+
+### Final Ingest-to-Delivery Policy
+
+| Ingest Protocol | Path | HLS Delivery | WHEP Delivery |
+|---|---|---|---|
+| RTSP / RTSPS (Push & Pull) | MediaMTX → RTMP → SRS | Yes | No |
+| SRT | SRT → SRS | Yes | No |
+| RTMP / RTMPS | RTMP/RTMPS → SRS | Yes | No |
+| WHIP | WHIP → SRS | Yes | Yes |
+
+SRS enforces this policy with `rtmp_to_rtc off` (preventing WHEP delivery for
+RTSP, RTSPS, SRT, RTMP, and RTMPS) and `rtc_to_rtmp on` (allowing WHIP
+ingestion to be packaged as HLS while also serving WHEP directly).
+
+### Future Architecture: On-Demand Media Pull
+
+Continuous pulling of configured external RTSP/RTSPS cameras is not permitted.
+The target architecture requires **on-demand pull**:
+
+- External RTSP/RTSPS cameras are pulled only when at least one viewer requests
+  playback.
+- Multiple viewers share the same active pull session.
+- When the last viewer disconnects, MediaMTX stops pulling after a configurable
+  idle grace period.
+
+Because MediaMTX-to-SRS RTMP forwarding does not act as a local MediaMTX reader,
+`sourceOnDemand` is not enabled as a standalone solution. A future
+backend-controlled **stream lifecycle manager** will be required to activate and
+deactivate MediaMTX pull sources, track active viewers, share sessions,
+coordinate HLS readiness, and enforce configurable idle shutdown.
 
 SRS generates HLS under the RAM-backed `/dev/shm/srs-hls` tmpfs. The initial
 limits are a 512 MiB HLS tmpfs, a 2 GiB SRS container memory limit, and a
