@@ -15,7 +15,12 @@ services:
     cap_drop:
       - ALL
     volumes:
-      - ./infra/srs/config/srs.conf:/usr/local/srs/conf/srs.conf:ro
+      - type: bind
+        source: ${SRS_CONFIG_FILE:-./infra/srs/config/srs.conf}
+        target: /usr/local/srs/conf/srs.conf
+        read_only: true
+        bind:
+          create_host_path: false
       - ${MEDIAMTX_CERT_DIR:?Set MEDIAMTX_CERT_DIR in the selected environment .env file}:/etc/media-certs:ro
     tmpfs:
       - /dev/shm/srs-hls:rw,noexec,nosuid,nodev,size=${SRS_HLS_TMPFS_SIZE:-512m},mode=1777
@@ -38,6 +43,7 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    mem_limit: 512m
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -46,7 +52,12 @@ services:
       MTX_AUTHINTERNALUSERS_0_USER: ${MEDIAMTX_PUBLISH_USERNAME:?Set MEDIAMTX_PUBLISH_USERNAME in the selected environment}
       MTX_AUTHINTERNALUSERS_0_PASS: ${MEDIAMTX_PUBLISH_PASSWORD:?Set MEDIAMTX_PUBLISH_PASSWORD in the selected environment}
     volumes:
-      - ./infra/mediamtx/config/mediamtx.yml:/mediamtx.yml:ro
+      - type: bind
+        source: ${MEDIAMTX_CONFIG_FILE:-./infra/mediamtx/config/mediamtx.yml}
+        target: /mediamtx.yml
+        read_only: true
+        bind:
+          create_host_path: false
       - ${MEDIAMTX_CERT_DIR:?Set MEDIAMTX_CERT_DIR in the selected environment .env file}:/certs:ro
     depends_on:
       srs:

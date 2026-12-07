@@ -96,14 +96,41 @@ listeners. See [`infra/srs/README.md`](infra/srs/README.md) and
 [`infra/mediamtx/README.md`](infra/mediamtx/README.md) for all endpoints.
 
 SRS generates HLS under the RAM-backed `/dev/shm/srs-hls` tmpfs. The initial
-limits are a 512 MiB HLS tmpfs and a 2 GiB SRS container memory limit; these
-are starting limits, not capacity guarantees. Measure and size for actual
-stream concurrency and aggregate bitrate before production operation.
+limits are a 512 MiB HLS tmpfs, a 2 GiB SRS container memory limit, and a
+512 MiB MediaMTX container memory limit; these are starting limits, not
+capacity guarantees. Measure and size for actual stream concurrency and
+aggregate bitrate before production operation.
 Media is not persisted.
 The pinned SRS release marks its built-in HTTPS API/streaming listeners as
 demo-only and recommends a reverse proxy for production. This topology keeps
 the requested direct listeners and adds no proxy; review that upstream
 limitation before production use.
+
+## Alternate SRS and MediaMTX configurations
+
+The SRS and MediaMTX configuration files are external bind mounts. The
+canonical defaults are `infra/srs/config/srs.conf` and
+`infra/mediamtx/config/mediamtx.yml`. Set `SRS_CONFIG_FILE` and/or
+`MEDIAMTX_CONFIG_FILE` in the selected environment file to use separate
+host-side files for an E2E run.
+
+Before restarting the stack, check that both selected files exist and are
+readable. The preflight does not parse SRS or MediaMTX configuration syntax;
+those parsers report content errors when their respective containers start.
+
+```powershell
+.\infra\validate-e2e-config.ps1 -EnvFile deploy\dev\.env
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate srs mediamtx --wait --wait-timeout 60
+```
+
+The validator reports missing, empty, or unreadable files and does not modify
+either canonical configuration. Restart only the affected service after a
+controlled configuration change:
+
+```powershell
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate srs
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate mediamtx
+```
 
 Future application components must own their source, Dockerfile, validation,
 and image release. Build each component independently and publish to

@@ -60,6 +60,8 @@ The service enables RTSP encryption mode `optional`, which accepts plain
 RTSP and RTSPS, and restricts media transport to TCP. The listeners are
 TCP 8554 (RTSP) and TCP 8322 (RTSPS). UDP RTP/RTCP and multicast listeners
 are not enabled.
+Compose applies a 512 MiB MediaMTX memory limit as an initial resource cap;
+it is not a measured capacity guarantee.
 
 Internal authentication grants only the configured user permission to
 publish. The username and password are injected into MediaMTX through
