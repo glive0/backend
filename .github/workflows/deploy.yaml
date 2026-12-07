@@ -1,0 +1,134 @@
+name: Deploy
+
+on:
+  push:
+    branches: [dev, staging, main]
+    paths:
+      - "compose*.yaml"
+      - "deploy/**"
+      - "infra/srs/**"
+      - ".github/workflows/deploy.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'dev' && 'dev' || github.ref_name == 'staging' && 'staging' || 'production' }}
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
+      SRS_RTMP_BIND_ADDRESS: ${{ vars.SRS_RTMP_BIND_ADDRESS }}
+      SRS_RTMP_PORT: ${{ vars.SRS_RTMP_PORT }}
+    steps:
+      - name: Check out promoted revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Validate deployment prerequisites and prepare bundle
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          require_value() {
+            local name="$1"
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Configure $name in the selected GitHub Environment before deploying."
+              exit 1
+            fi
+          }
+
+          for name in \
+            DEPLOY_HOST DEPLOY_USER DEPLOY_PATH COMPOSE_PROJECT_NAME \
+            SRS_RTMP_BIND_ADDRESS SRS_RTMP_PORT
+          do
+            require_value "$name"
+          done
+
+          case "$GITHUB_REF_NAME" in
+            dev) overlay=compose.dev.yaml ;;
+            staging) overlay=compose.staging.yaml ;;
+            main) overlay=compose.prod.yaml ;;
+            *)
+              echo "::error::Deployments are only supported from dev, staging, and main."
+              exit 1
+              ;;
+          esac
+
+          if [[ ! "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::DEPLOY_HOST must be an IPv4 address or DNS hostname."
+            exit 1
+          fi
+          if [[ ! "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]; then
+            echo "::error::DEPLOY_USER has an unsupported format."
+            exit 1
+          fi
+          if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9_./-]+$ || "$DEPLOY_PATH" == "/" || "$DEPLOY_PATH" == *".."* ]]; then
+            echo "::error::DEPLOY_PATH must be a non-root absolute path without '..'."
+            exit 1
+          fi
+          if [[ ! "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+            echo "::error::COMPOSE_PROJECT_NAME must contain lowercase letters, digits, underscores, or hyphens."
+            exit 1
+          fi
+          if ! python -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$SRS_RTMP_BIND_ADDRESS"; then
+            echo "::error::SRS_RTMP_BIND_ADDRESS must be an IPv4 address."
+            exit 1
+          fi
+          if [[ ! "$SRS_RTMP_PORT" =~ ^[0-9]{1,5}$ ]]; then
+            echo "::error::SRS_RTMP_PORT must be between 1 and 65535."
+            exit 1
+          fi
+          port=$((10#$SRS_RTMP_PORT))
+          if (( port < 1 || port > 65535 )); then
+            echo "::error::SRS_RTMP_PORT must be between 1 and 65535."
+            exit 1
+          fi
+
+          bundle="$RUNNER_TEMP/deploy-bundle"
+          mkdir -p "$bundle/infra/srs/config"
+          cp compose.yaml "$overlay" "$bundle/"
+          cp infra/srs/config/srs.conf "$bundle/infra/srs/config/"
+          printf 'COMPOSE_PROJECT_NAME=%s\nSRS_RTMP_BIND_ADDRESS=%s\nSRS_RTMP_PORT=%s\n' \
+            "$COMPOSE_PROJECT_NAME" "$SRS_RTMP_BIND_ADDRESS" "$SRS_RTMP_PORT" > "$bundle/.env"
+          printf 'overlay=%s\n' "$overlay" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy exact promoted revision over SSH
+        shell: bash
+        env:
+          OVERLAY: ${{ steps.prepare.outputs.overlay }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in DEPLOY_SSH_PRIVATE_KEY DEPLOY_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Configure $name in the selected GitHub Environment before deploying."
+              exit 1
+            fi
+          done
+          umask 077
+          key_file="$RUNNER_TEMP/deploy_key"
+          known_hosts_file="$RUNNER_TEMP/deploy_known_hosts"
+          trap 'rm -f "$key_file" "$known_hosts_file"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$key_file"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$known_hosts_file"
+
+          ssh_options=(-i "$key_file" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_file")
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          release_path="${DEPLOY_PATH%/}/$GITHUB_SHA"
+
+          ssh "${ssh_options[@]}" "$target" "mkdir -p '$release_path'"
+          scp -r "${ssh_options[@]}" "$RUNNER_TEMP/deploy-bundle/." "$target:$release_path/"
+          ssh "${ssh_options[@]}" "$target" \
+            "mkdir -p '$DEPLOY_PATH' && cd '$release_path' && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' config --quiet && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' pull && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' up -d --wait --wait-timeout 60 && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' ps && printf '%s\n' '$GITHUB_SHA' > '$DEPLOY_PATH/.deployed-release.tmp' && mv -f '$DEPLOY_PATH/.deployed-release.tmp' '$DEPLOY_PATH/.deployed-release'"
