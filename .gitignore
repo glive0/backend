@@ -1,0 +1,21 @@
+.env
+.env.*
+!.env.example
+deploy/**/.env
+deploy/**/.env.*
+!deploy/**/.env.example
+
+infra/srs/certificates/*
+!infra/srs/certificates/README.md
+infra/mediamtx/certificates/*
+!infra/mediamtx/certificates/README.md
+
+# Public certificates are ignored by default; allowlist only reviewed public-only files.
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.csr
+*.p8

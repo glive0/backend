@@ -1,0 +1,40 @@
+logLevel: info
+logDestinations: [stdout]
+
+authMethod: internal
+authInternalUsers:
+  - user: publisher
+    pass: ""
+    ips: []
+    permissions:
+      - action: publish
+        path: ""
+
+api: false
+metrics: false
+pprof: false
+playback: false
+
+rtsp: true
+rtspTransports: [tcp]
+rtspEncryption: optional
+rtspAddress: :8554
+rtspsAddress: :8322
+rtspServerKey: /certs/server.key
+rtspServerCert: /certs/server.crt
+rtspAuthMethods: [basic]
+
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+
+pathDefaults:
+  overridePublisher: false
+  record: false
+  forward:
+    - dest: rtmp://srs:1935/$MTX_PATH
+
+paths:
+  all_others:
