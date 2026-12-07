@@ -1,0 +1,16 @@
+{
+  "provider": "Remotion Media",
+  "catalogueUrl": "https://remotion.media/",
+  "verifiedAt": "2026-12-07",
+  "license": "See https://remotion.media/ for usage terms",
+  "assets": [
+    { "id": "remotion-360p", "purpose": "360p30", "url": "https://remotion.media/video-360p.mp4", "httpStatus": 200, "contentLengthBytes": 29890124 },
+    { "id": "remotion-480p", "purpose": "480p30", "url": "https://remotion.media/video-480p.mp4", "httpStatus": 200, "contentLengthBytes": 30139639 },
+    { "id": "remotion-720p", "purpose": "720p30", "url": "https://remotion.media/video-720p.mp4", "httpStatus": 200, "contentLengthBytes": 30665190 },
+    { "id": "remotion-1080p", "purpose": "1080p30", "url": "https://remotion.media/video-1080p.mp4", "httpStatus": 200, "contentLengthBytes": 31546672 },
+    { "id": "remotion-60fps", "purpose": "1080p60", "url": "https://remotion.media/video-60fps.mp4", "httpStatus": 200, "contentLengthBytes": 5862694 },
+    { "id": "remotion-30m", "purpose": "30-minute stability", "url": "https://remotion.media/video-30m.mp4", "httpStatus": 200, "contentLengthBytes": 748895261 },
+    { "id": "remotion-opus", "purpose": "H.264/Opus", "url": "https://remotion.media/video-opus.mkv", "httpStatus": 200, "contentLengthBytes": 2046112, "optional": true },
+    { "id": "remotion-h265", "purpose": "H.265/AAC", "url": "https://remotion.media/video-h265.mp4", "httpStatus": 200, "contentLengthBytes": 1449988, "optional": true }
+  ]
+}
