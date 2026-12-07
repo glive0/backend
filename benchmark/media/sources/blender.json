@@ -1,0 +1,10 @@
+{
+  "provider": "Blender Foundation",
+  "catalogueUrl": "https://download.blender.org/demo/movies/BBB/",
+  "verifiedAt": "2026-12-07",
+  "license": "Creative Commons Attribution 3.0 (CC BY 3.0)",
+  "attribution": "Blender Foundation | peach.blender.org",
+  "assets": [
+    { "id": "bbb-1080p30", "purpose": "Natural-content 1080p30 playback", "url": "https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4.zip", "httpStatus": 200, "contentLengthBytes": 275524128 }
+  ]
+}

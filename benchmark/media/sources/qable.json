@@ -1,0 +1,11 @@
+{
+  "provider": "QAble",
+  "catalogueUrl": "https://www.qable.io/utilities/sample-video-file",
+  "verifiedAt": "2026-12-07",
+  "license": "Public sample video files from QAble",
+  "assets": [
+    { "id": "qable-360p-10s", "purpose": "Short 360p smoke test", "url": "https://www.qable.io/samples/video/qable-sample-360p-10s.mp4", "httpStatus": 200, "contentLengthBytes": 1093987 },
+    { "id": "qable-720p-10s", "purpose": "Short 720p smoke test", "url": "https://www.qable.io/samples/video/qable-sample-720p-10s.mp4", "httpStatus": 200, "contentLengthBytes": 1824398 },
+    { "id": "qable-1080p-10s", "purpose": "Short 1080p smoke test", "url": "https://www.qable.io/samples/video/qable-sample-1080p-10s.mp4", "httpStatus": 200, "contentLengthBytes": 3258311 }
+  ]
+}
