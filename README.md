@@ -1,9 +1,9 @@
 # Media Infrastructure
 
-Media Infrastructure is a backend monorepo foundation for Development,
-Staging, and Production. The initial implementation is intentionally limited
-to SRS; no backend application, placeholder services, or custom container
-images are included.
+Media Infrastructure is a backend monorepo for Development, Staging, and
+Production. SRS is the primary media server; MediaMTX is the dedicated
+RTSP/RTSPS publisher gateway. No backend application, placeholder services,
+or custom container images are included.
 
 > **Status:** The repository and deployment architecture are prepared, but
 > this is not a production-ready deployment. Production hosts, network rules,
@@ -19,10 +19,16 @@ images are included.
 ├── compose.dev.yaml
 ├── compose.staging.yaml
 ├── compose.prod.yaml
-├── infra/srs/
-│   ├── config/srs.conf
-│   ├── certificates/README.md
-│   └── README.md
+├── infra/
+│   ├── srs/
+│   │   ├── config/srs.conf
+│   │   └── README.md
+│   └── mediamtx/
+│       ├── config/mediamtx.yml
+│       ├── generate-dev-certs.ps1
+│       ├── certificates/README.md
+│       ├── README.md
+│       └── VALIDATION.md
 ├── deploy/
 │   ├── dev/.env.example
 │   ├── staging/.env.example
@@ -32,10 +38,11 @@ images are included.
     └── deploy.yaml
 ```
 
-`compose.yaml` owns common service configuration. The three environment
-overlays provide environment-specific port bindings and production restart
-behavior. Root Compose owns orchestration; SRS-specific configuration and
-documentation live under `infra/srs/`.
+`compose.yaml` owns common SRS and MediaMTX service configuration and their
+private `media` network. The three environment overlays provide
+environment-specific host bindings and production restart behavior. Root
+Compose owns orchestration; service-specific configuration and documentation
+live under `infra/srs/` and `infra/mediamtx/`.
 
 ## Branching and environment responsibilities
 
@@ -57,21 +64,73 @@ force pushes and deletion, and require appropriate reviews. These settings
 must be applied by a repository administrator; this repository does not
 configure them.
 
-## SRS and image promotion
+## Media topology and pinned images
 
-SRS uses the official upstream image
-`ossrs/srs:v7.0-b0@sha256:36c11cac65adac3e392da905d432df6a497e640ad58d177df958bf7e2e96386e`.
-The manifest digest was checked against Docker Hub on 2026-12-07. All
-environments use the same pinned image reference; no SRS image is rebuilt.
+The topology is:
 
-The current SRS configuration enables RTMP on port 1935 and disables the HTTP
-API, HTTP server, and RTC listener. Only RTMP is published. Environment
-examples bind it to `127.0.0.1`, which avoids public exposure by default.
-Change that address only after reviewing host networking and firewall rules.
-TLS is not configured. SRS stores no persistent media or application state in
-this configuration. No numeric SRS resource limits are set because expected
-stream concurrency and target-host capacity are not yet known; size and
-monitor the service before production use.
+```text
+RTSP :8554 / RTSPS :8322
+          │
+          ▼
+      MediaMTX ── native RTMP over private Compose network ──► SRS :1935
+                                                               │
+                               ┌───────────────────────────────┼──────────────┐
+                               ▼                               ▼              ▼
+                          HLS :8080/8088               WHIP/WHEP API    ICE/UDP :8000
+                                                       :1985/:1990
+```
+
+SRS uses the official
+`ossrs/srs:v7.0-b0@sha256:36c11cac65adac3e392da905d432df6a497e640ad58d177df958bf7e2e96386e`
+image. MediaMTX uses the official
+`bluenviron/mediamtx:1.20.0@sha256:86e63af28616d5e5a18540d7b031b6510bd4cbf1a3c7d224f9e2976f02aefbfb`
+image. Both manifest digests were checked against Docker Hub on 2026-12-07.
+All environments use these same immutable references; neither image is
+rebuilt.
+
+SRS owns RTMP/RTMPS, SRT, WHIP, HLS, and WHEP/WebRTC. MediaMTX accepts
+RTSP/RTSPS publishers on TCP 8554/8322 and forwards each `<app>/<stream>`
+path to `rtmp://srs:1935/<app>/<stream>` using its native forwarder. The
+MediaMTX service does not publish RTMP, HLS, WebRTC, SRT, or management
+listeners. See [`infra/srs/README.md`](infra/srs/README.md) and
+[`infra/mediamtx/README.md`](infra/mediamtx/README.md) for all endpoints.
+
+SRS generates HLS under the RAM-backed `/dev/shm/srs-hls` tmpfs. The initial
+limits are a 512 MiB HLS tmpfs, a 2 GiB SRS container memory limit, and a
+512 MiB MediaMTX container memory limit; these are starting limits, not
+capacity guarantees. Measure and size for actual stream concurrency and
+aggregate bitrate before production operation.
+Media is not persisted.
+The pinned SRS release marks its built-in HTTPS API/streaming listeners as
+demo-only and recommends a reverse proxy for production. This topology keeps
+the requested direct listeners and adds no proxy; review that upstream
+limitation before production use.
+
+## Alternate SRS and MediaMTX configurations
+
+The SRS and MediaMTX configuration files are external bind mounts. The
+canonical defaults are `infra/srs/config/srs.conf` and
+`infra/mediamtx/config/mediamtx.yml`. Set `SRS_CONFIG_FILE` and/or
+`MEDIAMTX_CONFIG_FILE` in the selected environment file to use separate
+host-side files for an E2E run.
+
+Before restarting the stack, check that both selected files exist and are
+readable. The preflight does not parse SRS or MediaMTX configuration syntax;
+those parsers report content errors when their respective containers start.
+
+```powershell
+.\infra\validate-e2e-config.ps1 -EnvFile deploy\dev\.env
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate srs mediamtx --wait --wait-timeout 60
+```
+
+The validator reports missing, empty, or unreadable files and does not modify
+either canonical configuration. Restart only the affected service after a
+controlled configuration change:
+
+```powershell
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate srs
+docker compose --env-file deploy\dev\.env -f compose.yaml -f compose.dev.yaml up -d --force-recreate mediamtx
+```
 
 Future application components must own their source, Dockerfile, validation,
 and image release. Build each component independently and publish to
@@ -85,46 +144,53 @@ and its build requirements exist.
 Create the actual environment file beside its template. These files are
 ignored by Git and should remain at `deploy/<environment>/.env`. The root
 `.env.example` is a development convenience template only; use the
-environment-specific templates for all documented commands.
+environment-specific templates for all documented commands. Replace the
+publisher-password placeholder with a random value and generate the local
+certificate before starting:
 
 ```powershell
 Copy-Item deploy\dev\.env.example deploy\dev\.env
+openssl rand -hex 32
+# Put the generated value in MEDIAMTX_PUBLISH_PASSWORD in deploy\dev\.env.
+.\infra\mediamtx\generate-dev-certs.ps1
 docker compose `
   -f compose.yaml `
   -f compose.dev.yaml `
-  --env-file deploy/dev/.env up -d
+  --env-file deploy/dev/.env up -d --wait --wait-timeout 60
 ```
 
 Staging:
 
 ```powershell
 Copy-Item deploy\staging\.env.example deploy\staging\.env
+# Set a unique publisher password, reachable host addresses, and cloud-issued
+# TLS path before starting. Never use the development certificate here.
 docker compose `
   -f compose.yaml `
   -f compose.staging.yaml `
-  --env-file deploy/staging/.env up -d
+  --env-file deploy/staging/.env up -d --wait --wait-timeout 60
 ```
 
 Production:
 
 ```powershell
 Copy-Item deploy\production\.env.example deploy\production\.env
+# Set a unique publisher password, reachable host addresses, and cloud-issued
+# TLS path before starting. Never use the development certificate here.
 docker compose `
   -f compose.yaml `
   -f compose.prod.yaml `
-  --env-file deploy/production/.env up -d
+  --env-file deploy/production/.env up -d --wait --wait-timeout 60
 ```
 
-Use the matching environment file and keep its `COMPOSE_PROJECT_NAME`
-set to a distinct value (`media-infrastructure-dev`,
-`media-infrastructure-staging`, or `media-infrastructure-production`). The
-base and each overlay require `COMPOSE_PROJECT_NAME`; missing values fail
-Compose configuration rather than falling back to a generic project.
-Compose creates separate project networks, preventing accidental
-cross-environment service discovery. Keep each environment's data, network,
-credentials, deployment host, and `DEPLOY_PATH` isolated. Do not use
-production credentials or data in Development or Staging. There are no
-runtime secrets in the initial SRS configuration.
+Keep `COMPOSE_PROJECT_NAME` distinct (`media-infrastructure-dev`,
+`media-infrastructure-staging`, or `media-infrastructure-production`). Each
+environment's separate Compose network prevents cross-environment service
+discovery. Keep credentials, deployment host, certificate directory, and
+`DEPLOY_PATH` isolated. Do not use production credentials or certificates in
+Development or Staging. Staging and Production templates intentionally bind
+to loopback until an operator configures the correct host addresses and
+firewall access.
 
 ## CI/CD and deployment prerequisites
 
@@ -133,20 +199,23 @@ pull requests and pushes to `dev`, `staging`, and `main`. It does not build
 application images because no application exists.
 
 `deploy.yaml` deploys a pushed revision over SSH to the matching GitHub
-Environment (`dev`, `staging`, or `production`). It copies only the selected
-Compose files and SRS configuration to
-`$DEPLOY_PATH/$GITHUB_SHA/` on the target host, validates the configuration,
-pulls the pinned image, then runs `docker compose up -d --wait
---wait-timeout 60`. The workflow records the full SHA in
-`$DEPLOY_PATH/.deployed-release` only after Compose reports the service
-healthy. If a deployment fails before then, the marker remains the last
-verified release; inspect the failed run and live service before assuming
-which revision is currently serving.
+Environment (`dev`, `staging`, or `production`). It copies the selected
+Compose files and both service configurations to
+`$DEPLOY_PATH/$GITHUB_SHA/`, validates the configuration, pulls the pinned
+images, then runs `docker compose up -d --wait --wait-timeout 60`. Publisher
+credentials are kept in a permission-restricted shared file outside the SHA
+release directories. Certificates are provisioned separately on the target
+host and are never copied from the repository. The workflow records the full
+SHA in `$DEPLOY_PATH/.deployed-release` only after the Compose wait succeeds.
+SRS has an RTMP health check; MediaMTX uses the official scratch image and
+has no in-container probe utility, so protocol readiness still requires
+runtime tests.
 
-The target host must support Docker Compose v2.17 or newer for `up --wait`.
-The workflow fails if the service does not become healthy within 60 seconds.
-It also fails with an explicit prerequisite error until its selected GitHub
-Environment and deployment infrastructure are configured.
+The target host must support Docker Compose v2.30 or newer for multiple
+`--env-file` inputs and `up --wait`. The workflow fails if services do not
+reach running/healthy state within 60 seconds. It also fails with an explicit
+prerequisite error until its selected GitHub Environment, secrets,
+certificates, and deployment infrastructure are configured.
 
 Configure these values independently in each GitHub Environment:
 
@@ -158,12 +227,18 @@ Configure these values independently in each GitHub Environment:
 | `COMPOSE_PROJECT_NAME` | Unique Compose project name for this environment |
 | `SRS_RTMP_BIND_ADDRESS` | IPv4 interface to bind on the deployment host |
 | `SRS_RTMP_PORT` | Host TCP port for RTMP |
+| `SRS_BIND_ADDRESS` | IPv4 interface for SRS secure ingest, SRT, HLS, API, and ICE ports |
+| `SRS_RTC_CANDIDATE` | Viewer-reachable IPv4 candidate advertised by SRS |
+| `MEDIAMTX_BIND_ADDRESS` | IPv4 interface for RTSP/RTSPS publisher listeners |
+| `MEDIAMTX_CERT_DIR` | Non-root absolute target-host path containing `server.crt` and `server.key` |
 
 Set `COMPOSE_PROJECT_NAME` to the distinct value shown above. Set a different
 `DEPLOY_PATH` for each environment; do not share the release directory or
-`.deployed-release` marker between environments. The deployment workflow
-creates each release directory and its non-secret `.env` from the selected
-GitHub Environment variables.
+`.deployed-release` marker between environments. The workflow creates each
+release's non-secret `.env` from that environment's GitHub variables. Set
+`SRS_BIND_ADDRESS`, `MEDIAMTX_BIND_ADDRESS`, and `SRS_RTC_CANDIDATE` to
+addresses reachable by intended clients and configure matching firewall
+rules. The candidate must be reachable over UDP 8000 for WebRTC media.
 
 Configure these secrets independently in each Environment:
 
@@ -171,26 +246,35 @@ Configure these secrets independently in each Environment:
 | --- | --- |
 | `DEPLOY_SSH_PRIVATE_KEY` | Deployment-only SSH private key |
 | `DEPLOY_SSH_KNOWN_HOSTS` | Pre-verified SSH host key entry; the workflow does not trust `ssh-keyscan` output |
+| `MEDIAMTX_PUBLISH_USERNAME` | Restricted RTSP/RTSPS publisher username |
+| `MEDIAMTX_PUBLISH_PASSWORD` | 32-128 character publisher secret (letters, digits, `_`, `-`) |
 
-The target host must have Docker Engine and Docker Compose v2.17+, and the
+The target host must have Docker Engine and Docker Compose v2.30+, and the
 SSH user must be authorized to use Docker and write under `DEPLOY_PATH`. The
-GitHub runner must be able to reach the host.
+GitHub runner must be able to reach the host. Store the cloud-issued
+certificate and matching private key in `MEDIAMTX_CERT_DIR` on the host with
+least-privilege permissions. Do not configure the local development
+certificate for a deployed environment.
 
 The deployment directory is organized per environment and full commit SHA:
 
 ```text
 $DEPLOY_PATH/
 ├── .deployed-release
+├── shared/
+│   └── mediamtx.env
 └── <full-commit-sha>/
     ├── .env
     ├── compose.yaml
     ├── compose.<environment-overlay>.yaml
-    └── infra/srs/config/srs.conf
+    ├── infra/srs/config/srs.conf
+    └── infra/mediamtx/config/mediamtx.yml
 ```
 
-The `.env` in a release directory is generated by the workflow from that
-environment's non-secret GitHub variables. It is not copied from a developer's
-local `.env`.
+The release `.env` contains non-secret deployment settings. The shared
+`mediamtx.env` contains publisher credentials and is mode `0600`; it is
+outside the SHA directories so release retention does not duplicate secrets.
+The cloud-issued certificate/key is also outside the release directories.
 
 ### GitHub administration checklist
 
@@ -235,9 +319,9 @@ replacing the placeholders and choosing the matching overlay
 target_sha='<previous-verified-full-commit-sha>'
 overlay='compose.prod.yaml'
 cd "$DEPLOY_PATH/$target_sha"
-docker compose --env-file .env -f compose.yaml -f "$overlay" config --quiet
-docker compose --env-file .env -f compose.yaml -f "$overlay" pull
-docker compose --env-file .env -f compose.yaml -f "$overlay" up -d --wait --wait-timeout 60
+docker compose --env-file .env --env-file "$DEPLOY_PATH/shared/mediamtx.env" -f compose.yaml -f "$overlay" config --quiet
+docker compose --env-file .env --env-file "$DEPLOY_PATH/shared/mediamtx.env" -f compose.yaml -f "$overlay" pull
+docker compose --env-file .env --env-file "$DEPLOY_PATH/shared/mediamtx.env" -f compose.yaml -f "$overlay" up -d --wait --wait-timeout 60
 printf '%s\n' "$target_sha" > "$DEPLOY_PATH/.deployed-release.tmp"
 mv -f "$DEPLOY_PATH/.deployed-release.tmp" "$DEPLOY_PATH/.deployed-release"
 ```
@@ -259,13 +343,15 @@ for deployment hosts and add a component-specific publish workflow.
 ## Secrets and configuration
 
 Only `.env.example` templates are tracked. Never commit actual `.env` files,
-private keys, TLS private material, tokens, or cloud credentials. Deliver
-deployment secrets through GitHub Environment secrets and the deployment
-host's approved secret mechanism; do not put credentials in Compose files or
-the repository. Certificate and key extensions are ignored, as is the SRS
-certificate directory. If a future deployment needs a public certificate in
-that directory, verify it contains no private material and add that specific
-public file deliberately; never force-add a private key.
+private keys, TLS private material, tokens, or cloud credentials. Publisher
+secrets are delivered through GitHub Environment secrets and held in a
+mode-restricted shared host file; certificates and private keys are
+provisioned separately on the target host. Certificate and key extensions
+are ignored, including files in the MediaMTX certificate directory. If a
+public-only certificate must be versioned in the future, add a narrowly
+scoped ignore exception and review the staged file; never allowlist or force
+add private keys. The development certificate is not appropriate for
+deployment.
 
 ## Validation and current limitations
 
@@ -288,13 +374,17 @@ docker compose -f compose.yaml -f compose.prod.yaml config --quiet
 Both commands must fail with a message naming the missing environment-specific
 `COMPOSE_PROJECT_NAME`.
 
-The deployment architecture is prepared, but deployment readiness and
-production operation have not been verified. This workspace has no running
-Docker daemon, so container startup and runtime health checks cannot be
-tested here. Branch protections and GitHub Environment policies remain
-administrator actions. No application services, GHCR packages, server
-credentials, TLS certificates, stateful services, or cloud infrastructure
-are provisioned.
+The deployment architecture and static configuration are implemented, but
+protocol readiness and production operation have not been verified. This
+workspace has no running Docker daemon, the canonical MPL-LAB-001 fixtures
+and external Base Player are not present in the repository, and OpenSSL is
+not installed here. Container startup, certificate handshake, codec
+compatibility, playback, latency, recovery, and resource measurements are
+therefore blocked. See
+[`infra/mediamtx/VALIDATION.md`](infra/mediamtx/VALIDATION.md) for per-test
+status and evidence. Branch protections and GitHub Environment policies
+remain administrator actions. No production hosts, credentials, or
+cloud-issued certificates are provisioned.
 
 When stateful services are introduced, add environment-specific storage and
 document tested backup and restore procedures before production use.

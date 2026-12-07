@@ -1,6 +1,8 @@
-# SRS certificates
+# SRS TLS certificate mount
 
-TLS certificates are not configured in the initial SRS deployment. Do not
-commit private keys or certificates containing private material here. Add a
-certificate mount and SRS TLS configuration only when a verified deployment
-requirement and a secure runtime secret-delivery method are available.
+SRS uses the read-only certificate mount configured by `MEDIAMTX_CERT_DIR`
+for RTMPS and HTTPS. Local development certificate generation and secure
+deployment-certificate requirements are documented in
+[`infra/mediamtx/certificates/README.md`](../../mediamtx/certificates/README.md).
+
+Do not store or commit private keys in this directory.
