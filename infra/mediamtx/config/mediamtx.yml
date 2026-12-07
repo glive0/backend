@@ -33,8 +33,16 @@ moq: false
 pathDefaults:
   overridePublisher: false
   record: false
+  rtspTransport: tcp
   forward:
     - dest: rtmp://srs:1935/$MTX_PATH
 
 paths:
+  # Publisher Push: accepts RTSP/RTSPS publishers on any path and forwards to SRS.
   all_others:
+  # Media Pull: configure external RTSP/RTSPS sources per path (or via MTX_PATHS_<NAME>_SOURCE env vars).
+  # Keep sourceOnDemand: false (default) so MediaMTX pulls and forwards to SRS without waiting for a local MediaMTX reader.
+  # Example:
+  # pull_cam1:
+  #   source: rtsp://username:password@source-host:554/stream
+  #   sourceOnDemand: false
