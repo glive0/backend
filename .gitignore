@@ -19,3 +19,6 @@ infra/mediamtx/certificates/*
 *.cer
 *.csr
 *.p8
+# Added by code-review-graph; keep the shared parser config, not local graph data.
+.code-review-graph/*
+!.code-review-graph/languages.toml
