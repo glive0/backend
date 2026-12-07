@@ -388,3 +388,10 @@ cloud-issued certificates are provisioned.
 
 When stateful services are introduced, add environment-specific storage and
 document tested backup and restore procedures before production use.
+
+## Repository-wide Code Review Graph
+
+The local Code Review Graph helps agents trace source dependencies and assess
+change impact across this monorepo. See
+[`CODE_REVIEW_GRAPH.md`](CODE_REVIEW_GRAPH.md) for indexing scope,
+agent setup, local database handling, and verified commands.
