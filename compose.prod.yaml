@@ -1,0 +1,50 @@
+name: ${COMPOSE_PROJECT_NAME:?Set a unique production COMPOSE_PROJECT_NAME in deploy/production/.env}
+
+services:
+  srs:
+    restart: always
+    ports:
+      - target: 1935
+        published: "${SRS_RTMP_PORT:?Set SRS_RTMP_PORT in the production environment file}"
+        host_ip: "${SRS_RTMP_BIND_ADDRESS:?Set SRS_RTMP_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 1443
+        published: "1443"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 10080
+        published: "10080"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: udp
+      - target: 1985
+        published: "1985"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 1990
+        published: "1990"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 8080
+        published: "8080"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 8088
+        published: "8088"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 8000
+        published: "8000"
+        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
+        protocol: udp
+
+  mediamtx:
+    restart: always
+    ports:
+      - target: 8554
+        published: "8554"
+        host_ip: "${MEDIAMTX_BIND_ADDRESS:?Set MEDIAMTX_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 8322
+        published: "8322"
+        host_ip: "${MEDIAMTX_BIND_ADDRESS:?Set MEDIAMTX_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
