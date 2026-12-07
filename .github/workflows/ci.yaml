@@ -9,6 +9,7 @@ on:
       - ".gitignore"
       - "deploy/**"
       - "infra/srs/**"
+      - "infra/mediamtx/**"
       - ".github/workflows/**"
       - "README.md"
   push:
@@ -19,6 +20,7 @@ on:
       - ".gitignore"
       - "deploy/**"
       - "infra/srs/**"
+      - "infra/mediamtx/**"
       - ".github/workflows/**"
       - "README.md"
 
@@ -39,7 +41,7 @@ jobs:
       - name: Validate YAML syntax
         run: |
           python -m pip install --disable-pip-version-check PyYAML==6.0.3
-          python -c "from pathlib import Path; import yaml; files = sorted(Path('.').rglob('*.yaml')); [yaml.safe_load(path.read_text(encoding='utf-8')) for path in files]; print(f'Validated {len(files)} YAML files')"
+          python -c "from pathlib import Path; import yaml; files = sorted(set(Path('.').rglob('*.yaml')) | set(Path('.').rglob('*.yml'))); [yaml.safe_load(path.read_text(encoding='utf-8')) for path in files]; print(f'Validated {len(files)} YAML files')"
 
       - name: Validate Docker Compose configurations
         run: |

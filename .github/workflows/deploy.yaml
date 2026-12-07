@@ -7,6 +7,7 @@ on:
       - "compose*.yaml"
       - "deploy/**"
       - "infra/srs/**"
+      - "infra/mediamtx/**"
       - ".github/workflows/deploy.yaml"
 
 permissions:
@@ -29,6 +30,10 @@ jobs:
       COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
       SRS_RTMP_BIND_ADDRESS: ${{ vars.SRS_RTMP_BIND_ADDRESS }}
       SRS_RTMP_PORT: ${{ vars.SRS_RTMP_PORT }}
+      SRS_BIND_ADDRESS: ${{ vars.SRS_BIND_ADDRESS }}
+      SRS_RTC_CANDIDATE: ${{ vars.SRS_RTC_CANDIDATE }}
+      MEDIAMTX_BIND_ADDRESS: ${{ vars.MEDIAMTX_BIND_ADDRESS }}
+      MEDIAMTX_CERT_DIR: ${{ vars.MEDIAMTX_CERT_DIR }}
     steps:
       - name: Check out promoted revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -36,6 +41,9 @@ jobs:
       - name: Validate deployment prerequisites and prepare bundle
         id: prepare
         shell: bash
+        env:
+          MEDIAMTX_PUBLISH_USERNAME: ${{ secrets.MEDIAMTX_PUBLISH_USERNAME }}
+          MEDIAMTX_PUBLISH_PASSWORD: ${{ secrets.MEDIAMTX_PUBLISH_PASSWORD }}
         run: |
           set -euo pipefail
 
@@ -49,7 +57,9 @@ jobs:
 
           for name in \
             DEPLOY_HOST DEPLOY_USER DEPLOY_PATH COMPOSE_PROJECT_NAME \
-            SRS_RTMP_BIND_ADDRESS SRS_RTMP_PORT
+            SRS_RTMP_BIND_ADDRESS SRS_RTMP_PORT SRS_BIND_ADDRESS \
+            SRS_RTC_CANDIDATE MEDIAMTX_BIND_ADDRESS MEDIAMTX_CERT_DIR \
+            MEDIAMTX_PUBLISH_USERNAME MEDIAMTX_PUBLISH_PASSWORD
           do
             require_value "$name"
           done
@@ -80,10 +90,12 @@ jobs:
             echo "::error::COMPOSE_PROJECT_NAME must contain lowercase letters, digits, underscores, or hyphens."
             exit 1
           fi
-          if ! python -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$SRS_RTMP_BIND_ADDRESS"; then
-            echo "::error::SRS_RTMP_BIND_ADDRESS must be an IPv4 address."
-            exit 1
-          fi
+          for name in SRS_RTMP_BIND_ADDRESS SRS_BIND_ADDRESS SRS_RTC_CANDIDATE MEDIAMTX_BIND_ADDRESS; do
+            if ! python -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "${!name}"; then
+              echo "::error::$name must be an IPv4 address."
+              exit 1
+            fi
+          done
           if [[ ! "$SRS_RTMP_PORT" =~ ^[0-9]{1,5}$ ]]; then
             echo "::error::SRS_RTMP_PORT must be between 1 and 65535."
             exit 1
@@ -93,13 +105,28 @@ jobs:
             echo "::error::SRS_RTMP_PORT must be between 1 and 65535."
             exit 1
           fi
+          if [[ ! "$MEDIAMTX_CERT_DIR" =~ ^/[A-Za-z0-9_./-]+$ || "$MEDIAMTX_CERT_DIR" == *".."* ]]; then
+            echo "::error::MEDIAMTX_CERT_DIR must be a non-root absolute path without '..'."
+            exit 1
+          fi
+          if [[ ! "$MEDIAMTX_PUBLISH_USERNAME" =~ ^[A-Za-z0-9._-]{3,64}$ ]]; then
+            echo "::error::MEDIAMTX_PUBLISH_USERNAME must be 3-64 letters, digits, dots, underscores, or hyphens."
+            exit 1
+          fi
+          if [[ ! "$MEDIAMTX_PUBLISH_PASSWORD" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
+            echo "::error::MEDIAMTX_PUBLISH_PASSWORD must be a 32-128 character base64url-safe secret."
+            exit 1
+          fi
 
           bundle="$RUNNER_TEMP/deploy-bundle"
-          mkdir -p "$bundle/infra/srs/config"
+          mkdir -p "$bundle/infra/srs/config" "$bundle/infra/mediamtx/config"
           cp compose.yaml "$overlay" "$bundle/"
           cp infra/srs/config/srs.conf "$bundle/infra/srs/config/"
-          printf 'COMPOSE_PROJECT_NAME=%s\nSRS_RTMP_BIND_ADDRESS=%s\nSRS_RTMP_PORT=%s\n' \
-            "$COMPOSE_PROJECT_NAME" "$SRS_RTMP_BIND_ADDRESS" "$SRS_RTMP_PORT" > "$bundle/.env"
+          cp infra/mediamtx/config/mediamtx.yml "$bundle/infra/mediamtx/config/"
+          printf 'COMPOSE_PROJECT_NAME=%s\nSRS_RTMP_BIND_ADDRESS=%s\nSRS_RTMP_PORT=%s\nSRS_BIND_ADDRESS=%s\nSRS_RTC_CANDIDATE=%s\nSRS_MEMORY_LIMIT=2g\nSRS_HLS_TMPFS_SIZE=512m\nMEDIAMTX_BIND_ADDRESS=%s\nMEDIAMTX_CERT_DIR=%s\n' \
+            "$COMPOSE_PROJECT_NAME" "$SRS_RTMP_BIND_ADDRESS" "$SRS_RTMP_PORT" \
+            "$SRS_BIND_ADDRESS" "$SRS_RTC_CANDIDATE" "$MEDIAMTX_BIND_ADDRESS" \
+            "$MEDIAMTX_CERT_DIR" > "$bundle/.env"
           printf 'overlay=%s\n' "$overlay" >> "$GITHUB_OUTPUT"
 
       - name: Deploy exact promoted revision over SSH
@@ -108,9 +135,12 @@ jobs:
           OVERLAY: ${{ steps.prepare.outputs.overlay }}
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          MEDIAMTX_PUBLISH_USERNAME: ${{ secrets.MEDIAMTX_PUBLISH_USERNAME }}
+          MEDIAMTX_PUBLISH_PASSWORD: ${{ secrets.MEDIAMTX_PUBLISH_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in DEPLOY_SSH_PRIVATE_KEY DEPLOY_SSH_KNOWN_HOSTS; do
+          for name in DEPLOY_SSH_PRIVATE_KEY DEPLOY_SSH_KNOWN_HOSTS \
+            MEDIAMTX_PUBLISH_USERNAME MEDIAMTX_PUBLISH_PASSWORD; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Configure $name in the selected GitHub Environment before deploying."
               exit 1
@@ -119,16 +149,24 @@ jobs:
           umask 077
           key_file="$RUNNER_TEMP/deploy_key"
           known_hosts_file="$RUNNER_TEMP/deploy_known_hosts"
-          trap 'rm -f "$key_file" "$known_hosts_file"' EXIT
+          secret_file="$RUNNER_TEMP/mediamtx.env"
+          trap 'rm -f "$key_file" "$known_hosts_file" "$secret_file"' EXIT
           printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$key_file"
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$known_hosts_file"
+          printf 'MEDIAMTX_PUBLISH_USERNAME=%s\nMEDIAMTX_PUBLISH_PASSWORD=%s\n' \
+            "$MEDIAMTX_PUBLISH_USERNAME" "$MEDIAMTX_PUBLISH_PASSWORD" > "$secret_file"
 
           ssh_options=(-i "$key_file" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_file")
           target="$DEPLOY_USER@$DEPLOY_HOST"
           release_path="${DEPLOY_PATH%/}/$GITHUB_SHA"
+          shared_path="${DEPLOY_PATH%/}/shared"
+          remote_secret_path="$shared_path/mediamtx.env"
+          remote_secret_temp="$shared_path/mediamtx.env.new-$GITHUB_SHA"
 
-          ssh "${ssh_options[@]}" "$target" "mkdir -p '$release_path'"
-          scp -r "${ssh_options[@]}" "$RUNNER_TEMP/deploy-bundle/." "$target:$release_path/"
           ssh "${ssh_options[@]}" "$target" \
-            "mkdir -p '$DEPLOY_PATH' && cd '$release_path' && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' config --quiet && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' pull && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' up -d --wait --wait-timeout 60 && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env -f compose.yaml -f '$OVERLAY' ps && printf '%s\n' '$GITHUB_SHA' > '$DEPLOY_PATH/.deployed-release.tmp' && mv -f '$DEPLOY_PATH/.deployed-release.tmp' '$DEPLOY_PATH/.deployed-release'"
+            "mkdir -p '$release_path' '$shared_path' && chmod 700 '$DEPLOY_PATH' '$shared_path'"
+          scp -r "${ssh_options[@]}" "$RUNNER_TEMP/deploy-bundle/." "$target:$release_path/"
+          scp "${ssh_options[@]}" "$secret_file" "$target:$remote_secret_temp"
+          ssh "${ssh_options[@]}" "$target" \
+            "chmod 600 '$remote_secret_temp' && mv -f '$remote_secret_temp' '$remote_secret_path' && test -s '$MEDIAMTX_CERT_DIR/server.crt' && test -s '$MEDIAMTX_CERT_DIR/server.key' && cd '$release_path' && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env --env-file '$remote_secret_path' -f compose.yaml -f '$OVERLAY' config --quiet && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env --env-file '$remote_secret_path' -f compose.yaml -f '$OVERLAY' pull && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env --env-file '$remote_secret_path' -f compose.yaml -f '$OVERLAY' up -d --wait --wait-timeout 60 && docker compose --project-name '$COMPOSE_PROJECT_NAME' --env-file .env --env-file '$remote_secret_path' -f compose.yaml -f '$OVERLAY' ps && printf '%s\n' '$GITHUB_SHA' > '$DEPLOY_PATH/.deployed-release.tmp' && mv -f '$DEPLOY_PATH/.deployed-release.tmp' '$DEPLOY_PATH/.deployed-release'"

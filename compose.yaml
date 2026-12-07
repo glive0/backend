@@ -7,12 +7,18 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    mem_limit: ${SRS_MEMORY_LIMIT:-2g}
+    environment:
+      CANDIDATE: ${SRS_RTC_CANDIDATE:?Set SRS_RTC_CANDIDATE in the selected environment}
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     volumes:
       - ./infra/srs/config/srs.conf:/usr/local/srs/conf/srs.conf:ro
+      - ${MEDIAMTX_CERT_DIR:?Set MEDIAMTX_CERT_DIR in the selected environment .env file}:/etc/media-certs:ro
+    tmpfs:
+      - /dev/shm/srs-hls:rw,noexec,nosuid,nodev,size=${SRS_HLS_TMPFS_SIZE:-512m},mode=1777
     networks:
       - media
     healthcheck:
@@ -21,6 +27,32 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  mediamtx:
+    image: bluenviron/mediamtx:1.20.0@sha256:86e63af28616d5e5a18540d7b031b6510bd4cbf1a3c7d224f9e2976f02aefbfb
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: ${MEDIAMTX_PUBLISH_USERNAME:?Set MEDIAMTX_PUBLISH_USERNAME in the selected environment}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${MEDIAMTX_PUBLISH_PASSWORD:?Set MEDIAMTX_PUBLISH_PASSWORD in the selected environment}
+    volumes:
+      - ./infra/mediamtx/config/mediamtx.yml:/mediamtx.yml:ro
+      - ${MEDIAMTX_CERT_DIR:?Set MEDIAMTX_CERT_DIR in the selected environment .env file}:/certs:ro
+    depends_on:
+      srs:
+        condition: service_healthy
+    networks:
+      - media
     logging:
       driver: json-file
       options:

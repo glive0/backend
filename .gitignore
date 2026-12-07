@@ -7,7 +7,10 @@ deploy/**/.env.*
 
 infra/srs/certificates/*
 !infra/srs/certificates/README.md
+infra/mediamtx/certificates/*
+!infra/mediamtx/certificates/README.md
 
+# Public certificates are ignored by default; allowlist only reviewed public-only files.
 *.key
 *.pem
 *.p12
