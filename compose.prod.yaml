@@ -48,3 +48,11 @@ services:
         published: "8322"
         host_ip: "${MEDIAMTX_BIND_ADDRESS:?Set MEDIAMTX_BIND_ADDRESS in the production environment file}"
         protocol: tcp
+      - target: 8889
+        published: "8889"
+        host_ip: "${MEDIAMTX_BIND_ADDRESS:?Set MEDIAMTX_BIND_ADDRESS in the production environment file}"
+        protocol: tcp
+      - target: 8189
+        published: "8189"
+        host_ip: "${MEDIAMTX_WEBRTC_UDP_BIND_ADDRESS:?Set MEDIAMTX_WEBRTC_UDP_BIND_ADDRESS in the production environment file}"
+        protocol: udp
