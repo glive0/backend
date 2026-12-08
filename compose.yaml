@@ -39,7 +39,7 @@ services:
         max-file: "3"
 
   mediamtx:
-    image: bluenviron/mediamtx:1.20.0@sha256:86e63af28616d5e5a18540d7b031b6510bd4cbf1a3c7d224f9e2976f02aefbfb
+    image: bluenviron/mediamtx:1.20.0-ffmpeg@sha256:4be33da5a77ca41d9052b58a8fe4708c4908d901bd604253fa56dd3257833809
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
@@ -51,6 +51,7 @@ services:
     environment:
       MTX_AUTHINTERNALUSERS_0_USER: ${MEDIAMTX_PUBLISH_USERNAME:?Set MEDIAMTX_PUBLISH_USERNAME in the selected environment}
       MTX_AUTHINTERNALUSERS_0_PASS: ${MEDIAMTX_PUBLISH_PASSWORD:?Set MEDIAMTX_PUBLISH_PASSWORD in the selected environment}
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:?Set MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS in the selected environment}
     volumes:
       - type: bind
         source: ${MEDIAMTX_CONFIG_FILE:-./infra/mediamtx/config/mediamtx.yml}

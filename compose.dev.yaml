@@ -46,3 +46,11 @@ services:
         published: "8322"
         host_ip: "${MEDIAMTX_BIND_ADDRESS:-127.0.0.1}"
         protocol: tcp
+      - target: 8889
+        published: "8889"
+        host_ip: "${MEDIAMTX_BIND_ADDRESS:-127.0.0.1}"
+        protocol: tcp
+      - target: 8189
+        published: "8189"
+        host_ip: "0.0.0.0"
+        protocol: udp
