@@ -43,3 +43,29 @@ def compute_phase1_ux_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
             "status": "ok" if startup_ok else "not_measured",
         },
     }
+
+
+def compute_phase5_timing_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
+    """Compute UX-03 (G2G Latency) and UX-11 (A/V Sync) from marker/WebRTC telemetry."""
+    g2g_samples = [s for s in telemetry.get("g2g_samples_ms", []) if s is not None]
+    av_samples = [s for s in telemetry.get("av_sync_samples_ms", []) if s is not None]
+
+    g2g_val = round(sum(g2g_samples) / len(g2g_samples), 2) if g2g_samples else None
+    av_val = round(sum(av_samples) / len(av_samples), 2) if av_samples else None
+
+    return {
+        "UX-03": {
+            "name": "Glass-to-Glass Latency",
+            "value": g2g_val,
+            "unit": "ms",
+            "quality": telemetry.get("g2g_quality", "direct") if g2g_val is not None else "not_measured",
+            "status": "ok" if g2g_val is not None else "not_measured",
+        },
+        "UX-11": {
+            "name": "A/V Synchronization",
+            "value": av_val,
+            "unit": "ms",
+            "quality": telemetry.get("av_sync_quality", "direct") if av_val is not None else "not_measured",
+            "status": "ok" if av_val is not None else "not_measured",
+        },
+    }
