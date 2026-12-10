@@ -152,7 +152,12 @@ The framework has **23 finalized primary metrics** (**14 UX Metrics** + **9 Medi
 
 ### Configuration Design (YAML)
 
-Each experiment manifest defines: `identity`/`run`, `media`, `publisher`, `path`/`pipeline`, `viewers`/`player`, `scenario`, `measurement`, `impairment` (optional), and `evidence`. Reusable profiles hold common settings, and a `paths.yaml` registry enforces topology and compatibility rules. Secrets must never be hardcoded.
+Each experiment manifest (`configs/experiments/*.yaml`) defines: `identity`/`run`, `media`, `publisher`, `path`/`pipeline`, `infrastructure`, `viewers`/`player`, `scenario`, `measurement`, `impairment` (optional), and `evidence`. Reusable profiles (`configs/profiles/*.yaml`) hold common settings, and `configs/paths.yaml` enforces topology and compatibility rules.
+
+Key configuration principles:
+- **Independent Deployment & Execution Locations:** `infrastructure.deployment_mode` (`local` | `remote` | `cloud`) and `player.deployment_mode` (`local` | `remote` | `cloud`) are independent, with explicit `infrastructure` endpoints/health/API URLs, `player.url`, TLS, and auth references. Publisher, browser/collector, and orchestrator execution locations are not implicitly tied together.
+- **Source vs. Encoding Separation:** `media` specifies immutable canonical `source` fixture properties (`Media-01`, `Media-02`), while `publisher.encoding` specifies optional publisher encoding overrides; actual delivered properties are always measured by collectors.
+- **Secrets & Masking:** Secrets use `${VARIABLE_NAME}` references resolved at runtime and validated before execution. Secret values are masked in the approval screen, `config.resolved.yaml`, logs, and reports.
 
 ### Execution Lifecycle
 
@@ -164,7 +169,7 @@ Each experiment manifest defines: `identity`/`run`, `media`, `publisher`, `path`
 4. **User Approval:** Wait for the user to review and approve the resolved configuration. Execution begins only after approval.
 5. **Execute:**
    1. Create unique run directory (`runs/<run-id>/`) and capture `environment.json`.
-   2. Prepare/verify Docker Compose services (`srs`, `mediamtx`) and wait for readiness.
+   2. **When `infrastructure.deployment_mode: local`:** Prepare/verify Docker Compose services (`srs`, `mediamtx`) and wait for readiness. **When `remote | cloud`:** Skip local Compose and verify readiness via configured readiness/API/health endpoints.
    3. Start FFmpeg publisher via ingest adapter and verify ingest is live before starting playback.
    4. Start supporting diagnostic collectors.
    5. Launch Base Player via Playwright (`browser_driver.py`) and execute measurement phases (plus optional interruption).
@@ -201,7 +206,7 @@ runs/<run-id>/
 ## 8. Proposed Directory Structure
 
 > [!IMPORTANT]
-> The layout below is a **proposed design recommendation**, not an existing implementation. Currently, only `benchmark/e2e/README.md` exists.
+> The layout below is a **proposed design recommendation**, not an implemented framework. Currently, `benchmark/e2e/` contains only Phase 0 baseline documentation (`README.md`, `METRICS.md`, `FEASIBILITY.md`, `MASTER_PHASE_PLAN.md`, `TRACEABILITY.md`, `JIRA-TRACKER.md`, `HOW-TO-RUN.md`, `ENVIRONMENT.md`, `.gitignore`) and the `.venv/` Python environment.
 
 ```text
 benchmark/
@@ -267,6 +272,6 @@ Implementation follows the authoritative eight-phase roadmap in [MASTER_PHASE_PL
 
 Phase 0 feasibility is complete (see [FEASIBILITY.md](file:///D:/oplbackend/benchmark/e2e/FEASIBILITY.md)). The following open decisions and implementation prerequisites remain before or during execution:
 
-- **Phase 1 Prerequisites:** Install Python `playwright` (`pip install playwright`) and run the Chrome headless/headed H.264 + `requestVideoFrameCallback` smoke test.
+- **Phase 1 Prerequisites:** Python `playwright` (`1.65.3`) is installed in `benchmark/e2e/.venv`, Chrome headed/headless launch is verified, and `requestVideoFrameCallback` / `getVideoPlaybackQuality` API availability is verified. Actual `rVFC` callback progression during live playback under Playwright remains to be evidenced in Phase 1 (`MED-20`).
 - **Infrastructure Telemetry:** Decide whether to enable MediaMTX `api: true` in `infra/mediamtx/config/mediamtx.yml` (currently `api: false`) or rely on container logs + SRS downstream API.
 - **Deferred Scope (Phase 5):** Decide whether to include perceptual full-reference scoring (`MQ-05` VMAF/SSIM, `MQ-06` ViSQOL/PESQ).
