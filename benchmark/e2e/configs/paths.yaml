@@ -1,0 +1,28 @@
+# Declarative Pipeline Path Registry (Paths A-E)
+paths:
+  path_a_rtmp_hls:
+    ingest: [rtmp, rtmps, srt]
+    infrastructure: [srs]
+    playback: [hls]
+    transcoding_required: false
+  path_b_rtsp_hls:
+    ingest: [rtsp, rtsps]
+    infrastructure: [mediamtx, srs]
+    playback: [hls]
+    rtsp_modes: [push, pull]
+    on_demand_pull_required: true
+  path_c_whip_hls:
+    ingest: [whip]
+    infrastructure: [mediamtx, srs]
+    playback: [hls]
+    opus_to_aac_required: true
+  path_d_whip_whep:
+    ingest: [whip]
+    infrastructure: [mediamtx]
+    playback: [whep]
+    transcoding_required: false
+  path_e_whip_dual:
+    ingest: [whip]
+    infrastructure: [mediamtx, srs]
+    playback: [hls, whep]
+    opus_to_aac_for_hls: true
