@@ -10,19 +10,19 @@
 Evaluates viewer-perceived UX and delivered Media Quality across Paths **A–E** (`RTMP/RTMPS/SRT → SRS → HLS`, `RTSP/RTSPS → MediaMTX → SRS → HLS`, `WHIP → MediaMTX → FFmpeg → SRS → HLS`, `WHIP → MediaMTX → WHEP`, and `WHIP Dual Delivery`).
 
 ## 2. Prerequisites and Required Tools
-- **Verified Existing:** Python `3.15.0` (`pyyaml`), FFmpeg `9.1`, Docker `29.9.1`, Node.js `v24.21.0`, Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`).
-- **Pending Phase 1 Prerequisite:** Python `playwright` (`pip install playwright`).
+- **Verified Existing:** Python `3.15.0` (`pyyaml==6.0.4`, `playwright==1.65.3` in `benchmark/e2e/.venv`), FFmpeg `9.1`, Docker `29.9.1`, Node.js `v24.21.0`, Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`).
 
 ## 3. Environment and Configuration Setup
 - Infrastructure uses `D:\oplbackend\compose.yaml`, `infra/srs/config/srs.conf`, and `infra/mediamtx/config/mediamtx.yml`.
 - Framework configuration profiles & schemas: *Pending implementation — to be populated in Phase 1.*
 
 ## 4. Infrastructure Startup and Readiness Checks
-- Start SRS and MediaMTX via Docker Compose:
+- **When `infrastructure.deployment_mode: local`:** Start SRS and MediaMTX via Docker Compose:
   ```powershell
   docker compose up -d srs mediamtx
   ```
-- SRS HTTP API readiness: `http://localhost:1985/api/v1/streams/`
+- **When `infrastructure.deployment_mode: remote | cloud`:** Skip local Docker Compose; verify readiness against the configured `infrastructure` health/API URLs.
+- SRS HTTP API readiness: `http://localhost:1985/api/v1/streams/` (or configured remote `api_url`).
 - Automated readiness checks (`compose_manager.sh`): *Pending implementation — to be populated in Phase 1.*
 
 ## 5. Media Fixture Selection and Validation
@@ -46,11 +46,12 @@ Every run enforces: `Resolve → Validate → Present Resolved Configuration →
 - Full matrix (`./matrix.sh`): *Pending implementation — to be populated in Phase 7.*
 
 ## 10. Browser / Player Startup and Connection
-- Start the existing Base Player dev server:
+- **When `player.deployment_mode: local`:** Start the existing Base Player dev server:
   ```powershell
   cd D:\oplbackend\benchmark\player
   npm run dev
   ```
+- **When `player.deployment_mode: remote | cloud`:** Do not start local Vite; `browser_driver.py` navigates directly to the configured `player.url`.
 - Automated Playwright launch (`player/browser_driver.py` + `player/collector.js`): *Pending implementation — to be populated in Phase 1.*
 
 ## 11. Metrics and Diagnostic Collection
@@ -63,14 +64,13 @@ Every run enforces: `Resolve → Validate → Present Resolved Configuration →
 - `reporting/result_builder.py` (Phase 1), `reporting/aggregate.py` & `reporting/compare.py` (Phase 7): *Pending implementation.*
 
 ## 14. Infrastructure Shutdown and Cleanup
-- Stop Base Player (`Ctrl+C`) and Docker Compose services:
-  ```powershell
-  docker compose down
-  ```
+- **When `player.deployment_mode: local`:** Stop the local Base Player (`Ctrl+C`) only if started by the current execution.
+- **When `infrastructure.deployment_mode: local`:** Stop only Docker Compose services started and owned by the current execution (using a dedicated Compose project name or explicit service ownership so pre-existing/unrelated containers are never stopped).
+- **When `remote | cloud`:** Release remote/cloud sessions only through their configured lifecycle mechanisms; never run local cleanup commands against remote/cloud resources.
 - Automated cleanup (`orchestrator/cleanup.sh`): *Pending implementation — to be populated in Phase 1.*
 
 ## 15. Troubleshooting
-- **Missing Python Playwright:** Run `pip install playwright` (Phase 1 prerequisite).
+- **Browser launch issues:** Verify `benchmark/e2e/.venv\Scripts\python.exe` and Chrome availability (`ENVIRONMENT.md`).
 - **MediaMTX API disabled (`api: false`):** Use container logs and SRS downstream API (`:1985`).
 
 ## 16. Common Failure Scenarios
