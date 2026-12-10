@@ -1,0 +1,21 @@
+# Reusable Default Profile
+infrastructure:
+  deployment_mode: local
+  compose_project: oplbackend
+  srs:
+    rtmp_url: rtmp://127.0.0.1:1935/live
+    api_url: http://127.0.0.1:1985
+    hls_base_url: http://127.0.0.1:8080/live
+  mediamtx:
+    rtsp_url: rtsp://127.0.0.1:8554
+    whip_base_url: http://127.0.0.1:8889
+    whep_base_url: http://127.0.0.1:8889
+player:
+  deployment_mode: local
+  url: http://127.0.0.1:5173/
+  browser: chrome
+  headless: true
+measurement:
+  startup_timeout_sec: 15
+  sample_interval_ms: 500
+  stall_threshold_ms: 1000
