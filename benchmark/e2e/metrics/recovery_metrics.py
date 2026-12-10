@@ -43,3 +43,25 @@ def compute_phase6_recovery_metrics(
         "UX-10": {"name": "Recovery Success Rate", "value": rec_rate, "unit": "%", "quality": "direct" if rec_rate is not None else "not_measured", "status": "ok" if rec_rate is not None else "not_measured"},
         "UX-13": {"name": "Playback Control Responsiveness", "value": ctrl_avg, "unit": "ms", "quality": "direct" if ctrl_avg is not None else "not_measured", "status": "ok" if ctrl_avg is not None else "not_measured"},
     }
+
+
+def compute_network_adaptability(baseline: dict[str, Any], impaired: dict[str, Any]) -> dict[str, Any]:
+    """Compute UX-12 (Network Adaptability) for partial (continuity/FPS) or full (with MQ-03) VAL-11."""
+    fps_delta = None
+    if baseline.get("MQ-02") is not None and impaired.get("MQ-02") is not None:
+        fps_delta = round(impaired["MQ-02"] - baseline["MQ-02"], 2)
+
+    bitrate_delta = None
+    if baseline.get("MQ-03") is not None and impaired.get("MQ-03") is not None:
+        bitrate_delta = round(impaired["MQ-03"] - baseline["MQ-03"], 2)
+
+    scope = "full_val11" if bitrate_delta is not None else "partial_val11_continuity_fps"
+    return {
+        "UX-12": {
+            "name": "Network Adaptability",
+            "value": {"fps_delta": fps_delta, "bitrate_delta_kbps": bitrate_delta, "scope": scope},
+            "unit": "delta",
+            "quality": "direct" if fps_delta is not None else "not_measured",
+            "status": "ok" if fps_delta is not None else "not_measured",
+        }
+    }
