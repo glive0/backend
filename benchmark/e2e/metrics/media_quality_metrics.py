@@ -42,3 +42,56 @@ def compute_phase1_mq_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
             "status": "ok" if drop_rate is not None else "not_measured",
         },
     }
+
+
+def compute_phase5_mq_metrics(telemetry: dict[str, Any], media_probe: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compute MED-26 assigned metrics: MQ-03, MQ-07, MQ-09, MQ-12, MQ-13."""
+    probe = media_probe or {}
+    bitrate_kbps = telemetry.get("webrtc_bitrate_kbps")
+    bitrate_quality = "direct" if bitrate_kbps is not None else None
+    if bitrate_kbps is None and probe.get("hls_bitrate_kbps") is not None:
+        bitrate_kbps = probe["hls_bitrate_kbps"]
+        bitrate_quality = "approximate"
+
+    audio_cont = telemetry.get("audio_continuity_pct")
+    decode_errs = telemetry.get("decode_error_count")
+    gop_sec = probe.get("gop_interval_sec")
+    pts_resets = probe.get("pts_discontinuities")
+
+    return {
+        "MQ-03": {
+            "name": "Delivered Video Bitrate",
+            "value": round(bitrate_kbps, 2) if bitrate_kbps is not None else None,
+            "unit": "kbps",
+            "quality": bitrate_quality or "not_measured",
+            "status": "ok" if bitrate_kbps is not None else "not_measured",
+        },
+        "MQ-07": {
+            "name": "Audio Continuity",
+            "value": round(audio_cont, 2) if audio_cont is not None else None,
+            "unit": "%",
+            "quality": "direct" if audio_cont is not None else "not_measured",
+            "status": "ok" if audio_cont is not None else "not_measured",
+        },
+        "MQ-09": {
+            "name": "Media Integrity",
+            "value": decode_errs,
+            "unit": "errors",
+            "quality": "direct" if decode_errs is not None else "not_measured",
+            "status": "ok" if decode_errs is not None else "not_measured",
+        },
+        "MQ-12": {
+            "name": "GOP and Keyframe Consistency",
+            "value": round(gop_sec, 2) if gop_sec is not None else None,
+            "unit": "s",
+            "quality": "direct" if gop_sec is not None else "not_measured",
+            "status": "ok" if gop_sec is not None else "not_measured",
+        },
+        "MQ-13": {
+            "name": "Media Timestamp Continuity",
+            "value": pts_resets,
+            "unit": "count",
+            "quality": "direct" if pts_resets is not None else "not_measured",
+            "status": "ok" if pts_resets is not None else "not_measured",
+        },
+    }
