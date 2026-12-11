@@ -1,6 +1,9 @@
-"""Generates separate derived FFmpeg marker fixtures without modifying canonical Media-01/Media-02 (MED-25)."""
+"""Generates separate derived FFmpeg marker fixtures and live marker overlays without modifying canonical Media-01/Media-02 (MED-25)."""
 from __future__ import annotations
 
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 
@@ -15,3 +18,57 @@ def build_marker_fixture_command(source_path: Path, output_path: Path, duration_
         "-c:a", "copy",
         str(output_path),
     ]
+
+
+def _render_marker_strip(epoch_ms: int, flash: bool) -> bytes:
+    """Render 400x32 RGB24 strip: 4 magic bits (1,0,1,0) + 44-bit epoch_ms + 1 flash bit + 1 pad."""
+    bits = [1, 0, 1, 0]
+    for shift in range(43, -1, -1):
+        bits.append((epoch_ms >> shift) & 1)
+    bits.append(1 if flash else 0)
+    bits.append(0)
+    row = b"".join((b"\xff\xff\xff" * 8) if b else (b"\x00\x00\x00" * 8) for b in bits)
+    return row * 32
+
+
+def publish_marker_rtmp(source_path: Path, rtmp_url: str, duration_sec: int = 20) -> int:
+    """Publish Media-01 video + live binary wall-clock marker + 1Hz flash/tone sync to RTMP for UX-03/UX-11."""
+    cmd = [
+        "ffmpeg", "-y", "-re", "-stream_loop", "-1", "-i", str(source_path),
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "400x32", "-r", "30", "-i", "pipe:0",
+        "-filter_complex", "[0:v][1:v]overlay=0:0[v]",
+        "-map", "[v]", "-map", "0:a",
+        "-t", str(duration_sec),
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "30",
+        "-c:a", "aac", "-b:a", "128k",
+        "-f", "flv", rtmp_url,
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert proc.stdin is not None
+    start = time.monotonic()
+    frame_idx = 0
+    try:
+        while time.monotonic() - start < duration_sec + 2 and proc.poll() is None:
+            epoch_ms = int(time.time() * 1000)
+            frame = _render_marker_strip(epoch_ms, flash=(frame_idx % 30 == 0))
+            proc.stdin.write(frame)
+            proc.stdin.flush()
+            frame_idx += 1
+            next_t = start + (frame_idx / 30.0)
+            sleep_s = next_t - time.monotonic()
+            if sleep_s > 0:
+                time.sleep(sleep_s)
+    except BrokenPipeError:
+        pass
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        proc.wait(timeout=5)
+    return proc.returncode or 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 3:
+        sys.exit(publish_marker_rtmp(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20))

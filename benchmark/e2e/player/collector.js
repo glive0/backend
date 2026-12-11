@@ -7,17 +7,89 @@
     firstFramePerfMs: null,
     firstFrameMethod: null,
     bufferingEvents: [],
-    samples: [],
+    stallIntervals: [],
     errors: [],
+    samples: [],
+    g2gSamplesMs: [],
+    avSyncSamplesMs: [],
+    audioActiveTicks: 0,
+    audioSilentTicks: 0,
     rVFCAttached: false,
     frameCount: 0,
   };
 
   let bufferingStartPerfMs = null;
+  let lastCurrentTime = -1;
+  let lastProgressPerfMs = performance.now();
+  let stallStartPerfMs = null;
+  let audioCtx = null;
+  let analyser = null;
+  let freqData = null;
+  let lastVisualFlashMs = null;
+  let lastAudioBeepMs = null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 32;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+  function initAudioAnalyser(video) {
+    if (analyser || !video) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      const src = audioCtx.createMediaElementSource(video);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+    } catch (_) {
+      analyser = null;
+    }
+  }
+
+  function decodeMarkerFrame(video) {
+    if (!ctx || !video || video.videoWidth < 400 || video.videoHeight < 32) return;
+    try {
+      ctx.drawImage(video, 0, 0, 400, 32, 0, 0, 400, 32);
+      const img = ctx.getImageData(0, 0, 400, 32).data;
+      // Check magic header blocks (bits 0..3: 1,0,1,0) at x = 4, 12, 20, 28
+      const luma = (bx) => {
+        const px = ((16 * 400) + (bx * 8 + 4)) * 4;
+        return 0.299 * img[px] + 0.587 * img[px + 1] + 0.114 * img[px + 2];
+      };
+      if (!(luma(0) > 160 && luma(1) < 95 && luma(2) > 160 && luma(3) < 95)) return;
+
+      let ts = 0n;
+      for (let i = 0; i < 44; i++) {
+        ts = (ts << 1n) | (luma(4 + i) > 128 ? 1n : 0n);
+      }
+      const srcMs = Number(ts);
+      const nowMs = Date.now();
+      const g2g = nowMs - srcMs;
+      if (g2g >= 0 && g2g < 60000) {
+        state.g2gSamplesMs.push(g2g);
+      }
+      // Block 48: visual flash sync marker
+      if (luma(48) > 160) {
+        if (lastVisualFlashMs === null || nowMs - lastVisualFlashMs > 500) {
+          lastVisualFlashMs = nowMs;
+          if (lastAudioBeepMs !== null && Math.abs(lastVisualFlashMs - lastAudioBeepMs) < 400) {
+            state.avSyncSamplesMs.push(lastAudioBeepMs - lastVisualFlashMs);
+          }
+        }
+      }
+    } catch (_) {
+      // Cross-origin or transient drawImage error
+    }
+  }
 
   function attachVideoHooks(video) {
     if (!video || video.__e2eHooked) return;
     video.__e2eHooked = true;
+    initAudioAnalyser(video);
 
     video.addEventListener("waiting", () => {
       if (state.firstFramePerfMs !== null && bufferingStartPerfMs === null) {
@@ -27,6 +99,9 @@
 
     video.addEventListener("playing", () => {
       const now = performance.now();
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
       if (bufferingStartPerfMs !== null) {
         state.bufferingEvents.push({
           start_ms: bufferingStartPerfMs - startPerfMs,
@@ -57,21 +132,67 @@
           state.firstFramePerfMs = now;
           state.firstFrameMethod = "rVFC";
         }
+        decodeMarkerFrame(video);
         video.requestVideoFrameCallback(onFrame);
       };
       video.requestVideoFrameCallback(onFrame);
     }
   }
 
+  let prevAudioBytes = null;
   setInterval(() => {
     const video = document.querySelector("video");
     if (video) attachVideoHooks(video);
+    const now = performance.now();
     const diag = window.__PLAYER_DIAGNOSTICS__ || null;
     const q = video && typeof video.getVideoPlaybackQuality === "function"
       ? video.getVideoPlaybackQuality()
       : null;
+
+    // UX-06: currentTime freeze polling (stall_threshold = 1000ms)
+    if (video && state.firstFramePerfMs !== null && !video.paused && bufferingStartPerfMs === null) {
+      if (video.currentTime !== lastCurrentTime) {
+        if (stallStartPerfMs !== null) {
+          state.stallIntervals.push([stallStartPerfMs - startPerfMs, now - startPerfMs]);
+          stallStartPerfMs = null;
+        }
+        lastCurrentTime = video.currentTime;
+        lastProgressPerfMs = now;
+      } else if (now - lastProgressPerfMs >= 1000 && stallStartPerfMs === null) {
+        stallStartPerfMs = lastProgressPerfMs;
+      }
+    }
+
+    // MQ-07: Audio continuity via Web Audio AnalyserNode or webkitAudioDecodedByteCount
+    if (video && state.firstFramePerfMs !== null && !video.paused && video.readyState >= 3) {
+      let audioOk = false;
+      if (analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        const avg = freqData.reduce((a, b) => a + b, 0) / freqData.length;
+        if (avg > 1.0) {
+          audioOk = true;
+          if (avg > 20.0) {
+            const nowMs = Date.now();
+            if (lastAudioBeepMs === null || nowMs - lastAudioBeepMs > 500) {
+              lastAudioBeepMs = nowMs;
+              if (lastVisualFlashMs !== null && Math.abs(lastAudioBeepMs - lastVisualFlashMs) < 400) {
+                state.avSyncSamplesMs.push(lastAudioBeepMs - lastVisualFlashMs);
+              }
+            }
+          }
+        }
+      }
+      const curAudioBytes = typeof video.webkitAudioDecodedByteCount === "number" ? video.webkitAudioDecodedByteCount : null;
+      if (curAudioBytes !== null) {
+        if (prevAudioBytes !== null && curAudioBytes > prevAudioBytes) audioOk = true;
+        prevAudioBytes = curAudioBytes;
+      }
+      if (audioOk) state.audioActiveTicks += 1;
+      else state.audioSilentTicks += 1;
+    }
+
     state.samples.push({
-      t_ms: performance.now() - startPerfMs,
+      t_ms: now - startPerfMs,
       status: diag ? diag.status : null,
       error: diag ? diag.error : null,
       videoWidth: video ? video.videoWidth : 0,
@@ -80,15 +201,26 @@
       droppedVideoFrames: q ? q.droppedVideoFrames : null,
       rVFCFrameCount: state.frameCount,
     });
-  }, 500);
+  }, 250);
 
   window.__E2E_COLLECTOR__ = {
-    getReport: () => ({
-      startup_time_ms: state.firstFramePerfMs !== null ? state.firstFramePerfMs - startPerfMs : null,
-      first_frame_method: state.firstFrameMethod,
-      buffering_events: state.bufferingEvents,
-      errors: state.errors,
-      samples: state.samples,
-    }),
+    getReport: () => {
+      const totalAudioTicks = state.audioActiveTicks + state.audioSilentTicks;
+      const audioContPct = totalAudioTicks > 0 ? (state.audioActiveTicks / totalAudioTicks) * 100.0 : null;
+      return {
+        startup_time_ms: state.firstFramePerfMs !== null ? state.firstFramePerfMs - startPerfMs : null,
+        first_frame_method: state.firstFrameMethod,
+        buffering_events: state.bufferingEvents,
+        stall_intervals: state.stallIntervals,
+        errors: state.errors,
+        decode_error_count: state.errors.length,
+        g2g_samples_ms: state.g2gSamplesMs,
+        g2g_quality: state.g2gSamplesMs.length > 0 ? "direct" : "not_measured",
+        av_sync_samples_ms: state.avSyncSamplesMs,
+        av_sync_quality: state.avSyncSamplesMs.length > 0 ? "approximate" : "not_measured",
+        audio_continuity_pct: audioContPct,
+        samples: state.samples,
+      };
+    },
   };
 })();
