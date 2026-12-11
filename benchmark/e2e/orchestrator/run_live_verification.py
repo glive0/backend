@@ -14,8 +14,10 @@ PYTHON = str(E2E_ROOT / ".venv" / "Scripts" / "python.exe")
 MEDIA_01 = REPO_ROOT / "benchmark" / "media" / "fixtures" / "canonical" / "Media-01" / "source.mkv"
 
 sys.path.insert(0, str(E2E_ROOT / "collectors"))
+sys.path.insert(0, str(E2E_ROOT / "media"))
 sys.path.insert(0, str(E2E_ROOT / "metrics"))
 sys.path.insert(0, str(E2E_ROOT / "reporting"))
+from marker_generator import generate_sync_marker_fixture  # noqa: E402
 from media_collector import inspect_hls_stream  # noqa: E402
 from recovery_metrics import compute_network_adaptability  # noqa: E402
 from result_builder import build_run_report  # noqa: E402
@@ -38,8 +40,12 @@ def run_marker_multiviewer_suite(run_dir: Path) -> dict:
     (run_dir / "raw" / "player").mkdir(parents=True, exist_ok=True)
     (run_dir / "raw" / "media").mkdir(parents=True, exist_ok=True)
 
+    sync_fixture = E2E_ROOT / "media" / "derived" / "Media-01_sync_marker.mkv"
+    if not sync_fixture.exists():
+        generate_sync_marker_fixture(MEDIA_01, sync_fixture, duration_sec=30)
+
     pub = subprocess.Popen(
-        [PYTHON, str(E2E_ROOT / "media" / "marker_generator.py"), str(MEDIA_01), "rtmp://127.0.0.1:1935/live/e2e_marker", "28"],
+        [PYTHON, str(E2E_ROOT / "media" / "marker_generator.py"), str(sync_fixture), "rtmp://127.0.0.1:1935/live/e2e_marker", "28"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:

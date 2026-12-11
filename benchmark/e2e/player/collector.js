@@ -99,6 +99,8 @@
 
     video.addEventListener("playing", () => {
       const now = performance.now();
+      video.muted = false;
+      video.volume = 1.0;
       if (audioCtx && audioCtx.state === "suspended") {
         audioCtx.resume().catch(() => {});
       }
@@ -133,6 +135,19 @@
           state.firstFrameMethod = "rVFC";
         }
         decodeMarkerFrame(video);
+        if (analyser && freqData) {
+          analyser.getByteFrequencyData(freqData);
+          const peak = Math.max(...freqData);
+          if (peak > 80) {
+            const nowMs = Date.now();
+            if (lastAudioBeepMs === null || nowMs - lastAudioBeepMs > 500) {
+              lastAudioBeepMs = nowMs;
+              if (lastVisualFlashMs !== null && Math.abs(lastAudioBeepMs - lastVisualFlashMs) < 400) {
+                state.avSyncSamplesMs.push(lastAudioBeepMs - lastVisualFlashMs);
+              }
+            }
+          }
+        }
         video.requestVideoFrameCallback(onFrame);
       };
       video.requestVideoFrameCallback(onFrame);
@@ -169,9 +184,10 @@
       if (analyser && freqData) {
         analyser.getByteFrequencyData(freqData);
         const avg = freqData.reduce((a, b) => a + b, 0) / freqData.length;
-        if (avg > 1.0) {
+        const peak = Math.max(...freqData);
+        if (avg > 1.0 || peak > 80) {
           audioOk = true;
-          if (avg > 20.0) {
+          if (peak > 100) {
             const nowMs = Date.now();
             if (lastAudioBeepMs === null || nowMs - lastAudioBeepMs > 500) {
               lastAudioBeepMs = nowMs;

@@ -3,7 +3,7 @@
 **Last Updated:** `2026-12-11`  
 **Scope of Live Verification:** Live-verified metrics below are backed by Path A (`RTMP → SRS → HLS`) runs:
 - `runs/20261210T163403Z_phase1_rtmp_hls` (baseline)
-- `runs/20261211T155208Z_live_suite1_marker_multiviewer` (marker `UX-03`, controls `UX-13`, multi-viewer `UX-16`, deep media `MQ-03`/`07`/`08`/`09`/`12`/`13`)
+- `runs/20261211T160251Z_live_suite1_sync4` (derived `Media-01_sync_marker.mkv` for `UX-11`: `-2.5 ms`)
 - `runs/20261211T154651Z_live_suite2_recovery` (controlled disconnect/restart `UX-07`/`09`/`10`)
 - `runs/20261211T155208Z_live_suite3_impairment` (Option-A HTTP throttling proxy `UX-12` / `full_val11`)
 
@@ -30,7 +30,7 @@
 | `UX-08` | Playback Stability | **Live-verified** | `merge_intervals()` interval-union calculation (`100.0 %`, `direct`, `ok` in `live_suite1`/`2`/`3`). | Run extended `VAL-04` duration. |
 | `UX-09` | Recovery Time | **Live-verified** | Controlled publisher disconnect/restart in `run_live_verification.py` (`4061.39 ms`, `direct`, `ok` in `live_suite2`). | Parameterize in `run_experiment.ps1`. |
 | `UX-10` | Recovery Success Rate | **Live-verified** | Controlled restart recovery rate (`100.0 %`, `direct`, `ok` in `live_suite2`). | Add multi-trial loop (`VAL-07`). |
-| `UX-11` | A/V Synchronization | **Partial** | `compute_phase5_timing_metrics()` and `collector.js` flash/tone hook exist, but `Media-01` audio lacks a periodic 1 kHz sync beep (`not_measured` in `live_suite1`). | Generate a separate derived flash+tone marker fixture (without altering canonical `Media-01`) and run `VAL-02`. |
+| `UX-11` | A/V Synchronization | **Live-verified** | `Media-01_sync_marker.mkv` (1 Hz 1 kHz beep) + `marker_generator.py` flash + `collector.js` `AnalyserNode` (`-2.5 ms`, `approximate`, `ok` in `20261211T160251Z_live_suite1_sync4`). | Extend to Path D (`WHIP → WHEP`). |
 | `UX-12` | Network Adaptability | **Live-verified** | Option-A `http_impairment_proxy.py` (`600 kbps`) + `compute_network_adaptability()` (`full_val11`: `fps_delta: 17.96`, `bitrate_delta_kbps: -4088.89`, `direct`, `ok` in `live_suite3`). | Add optional WSL2 `tc` / Clumsy for WebRTC/UDP (`WHEP`). |
 | `UX-13` | Playback Control Responsiveness | **Live-verified** | `browser_driver.py --test-controls` measures Pause/Play latency (`86.2 ms`–`102.71 ms`, `direct`, `ok` in `live_suite1`). | Extend to Stop/Resume (`VAL-05`). |
 | `UX-16` | Concurrent Viewer Performance | **Live-verified** | Parallel Playwright viewers (`viewer_1.json` + `viewer_2.json` in `live_suite1`). | Scale `N` viewers in `VAL-10` and add `VAL-15` Dual Delivery. |
@@ -57,7 +57,7 @@
 
 | Status | UX | MQ | Total |
 |---|---|---|---|
-| **Live-verified** | 13 | 9 | **22** |
+| **Live-verified** | 14 | 9 | **23** |
 | **Implemented** | 0 | 0 | **0** |
-| **Partial** | 1 | 0 | **1** |
+| **Partial** | 0 | 0 | **0** |
 | **Total** | **14** | **9** | **23** |

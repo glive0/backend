@@ -20,6 +20,23 @@ def build_marker_fixture_command(source_path: Path, output_path: Path, duration_
     ]
 
 
+def generate_sync_marker_fixture(source_path: Path, output_path: Path, duration_sec: int = 30) -> Path:
+    """Generate a separate derived 1Hz beep+video fixture for UX-11 without modifying canonical media."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y", "-i", str(source_path),
+        "-f", "lavfi", "-i", "aevalsrc=sin(2*PI*1000*t)*lt(mod(t\\,1)\\,0.25):s=48000:channel_layout=stereo",
+        "-t", str(duration_sec),
+        "-map", "0:v", "-map", "1:a",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+        str(output_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Failed to generate sync marker fixture: {proc.stderr.strip()}")
+    return output_path
+
+
 def _render_marker_strip(epoch_ms: int, flash: bool) -> bytes:
     """Render 400x32 RGB24 strip: 4 magic bits (1,0,1,0) + 44-bit epoch_ms + 1 flash bit + 1 pad."""
     bits = [1, 0, 1, 0]
@@ -50,7 +67,7 @@ def publish_marker_rtmp(source_path: Path, rtmp_url: str, duration_sec: int = 20
     try:
         while time.monotonic() - start < duration_sec + 2 and proc.poll() is None:
             epoch_ms = int(time.time() * 1000)
-            frame = _render_marker_strip(epoch_ms, flash=(frame_idx % 30 == 0))
+            frame = _render_marker_strip(epoch_ms, flash=(frame_idx % 30 < 8))
             proc.stdin.write(frame)
             proc.stdin.flush()
             frame_idx += 1
