@@ -1,4 +1,5 @@
 # Keep binary media files local only; commit metadata, manifest, and scripts.
 fixtures/**/*.mkv
 fixtures/**/*.mp4
+fixtures/**/*.webm
 fixtures/**/*.zip

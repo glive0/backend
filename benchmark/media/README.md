@@ -67,3 +67,25 @@ ffmpeg -re -stream_loop -1 -i .\fixtures\canonical\Media-01\source.mkv -c copy -
    ```text
    http://localhost:5173/?protocol=whep&url=http%3A%2F%2Flocalhost%3A1985%2Frtc%2Fv1%2Fwhep%2F%3Fapp%3Dlive%26stream%3Dtest&autoconnect=1
    ```
+
+---
+
+## 4. E2E Sweep Variation Fixtures (`fixtures/variations/`)
+
+Pre-generated from canonical `Media-01` and `Media-02` (preserving canonical fixtures unchanged) so E2E variation sweeps can publish with `-c copy` without live encoder CPU overhead:
+
+```powershell
+D:\oplbackend\benchmark\e2e\.venv\Scripts\python.exe .\scripts\generate-variations.py
+```
+
+| Folder (`fixtures/variations/...`) | Variation | Available Files |
+|---|---|---|
+| `var01_fps/` | FPS (`VAR-01`) | `720p_{24,30,50,60}fps.mkv` |
+| `var02_resolution/` | Resolution (`VAR-02`) | `{360p,480p,720p,1080p}_30fps.mkv` |
+| `var03_codec/` | Video/Audio Codec (`VAR-03`) | `720p30_h264_aac.mkv`, `720p30_h264_opus.mkv`, `720p30_vp8_opus.webm`, `720p30_vp9_opus.webm`, `720p30_av1_opus.mkv` |
+| `var04_bitrate/` | Video Bitrate (`VAR-04`) | `720p30_{500k,1000k,2500k,4000k,6000k}.mkv` |
+| `var05_gop/` | GOP / Keyframe (`VAR-05`) | `720p30_gop{30,60,120}.mkv` |
+| `var06_audio_bitrate/` | Audio Bitrate (`VAR-06`) | `720p30_a{64k,128k,192k,256k}.mkv` |
+| `var09_soak/` | Test Duration (`VAR-09`) | `soak_30s.mkv`, `soak_5m.mkv` *(30m generated when needed, or use `Media-01`)* |
+| `var11_rate_control/` | Rate Control & B-Frames (`VAR-11`) | `720p30_cbr_bf0.mkv`, `720p30_vbr_bf0.mkv`, `720p30_vbr_bf2.mkv` |
+| `var13_audio_format/` | Audio Sample Rate & Ch (`VAR-13`) | `720p30_44k1_stereo.mkv`, `720p30_48k_mono.mkv`, `720p30_44k1_mono.mkv` |

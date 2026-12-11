@@ -30,6 +30,7 @@ Evaluates viewer-perceived UX and delivered Media Quality across Paths **A–E**
   ```powershell
   .\benchmark\media\scripts\validate-media.ps1
   ```
+- **Pre-Generated E2E Variation Fixtures (`benchmark/media/fixtures/variations/`):** Ready-to-use 30s (and `5m` soak) variants for `VAR-01`–`VAR-06`, `VAR-09` (`30s`, `5m`), `VAR-11`, and `VAR-13` (generated via `benchmark/media/scripts/generate-variations.py`, git-ignored).
 - **Derived Sync Marker Fixture (`UX-11` A/V Sync):** Canonical `Media-01`/`Media-02` must never be modified. For frequent `UX-11` / `VAL-02` runs, generate and reuse the separate git-ignored derived fixture `benchmark/e2e/media/derived/Media-01_sync_marker.mkv` (1 Hz 1 kHz audio beep + `Media-01` video):
   ```powershell
   D:\oplbackend\benchmark\e2e\.venv\Scripts\python.exe -c "from pathlib import Path; import sys; sys.path.insert(0, 'benchmark/e2e/media'); from marker_generator import generate_sync_marker_fixture; generate_sync_marker_fixture(Path('benchmark/media/fixtures/canonical/Media-01/source.mkv'), Path('benchmark/e2e/media/derived/Media-01_sync_marker.mkv'), 30)"
