@@ -133,3 +133,12 @@ Diagnostics are **supporting evidence** only—never primary UX or Media Quality
 | `VAL-13` | **RTSP/RTSPS On-Demand Pull Lifecycle** | Verify viewer-demand-driven pull start & grace-period stop | B | `UX-01`, `UX-02` | `DIAG-INF-02` | Pull starts only on viewer demand; stops after grace period |
 | `VAL-14` | **WHIP/WHEP Session Lifecycle** | Verify WHIP publish, WHEP `DELETE` teardown, ICE/DTLS | C, D, E | `UX-01`, `UX-02` | `DIAG-ING-02`, `DIAG-INF-02` | Clean WHIP/WHEP session setup & teardown |
 | `VAL-15` | **HLS & WHEP Dual Delivery** | Verify single WHIP publisher serving HLS + WHEP simultaneously | E | `UX-01`, `UX-03`, `UX-16`, `MQ-01`..`MQ-04` | `DIAG-INF-01`, `DIAG-INF-02`, `DIAG-TRN-01` | Independent metrics for both viewers on shared timeline |
+
+## Metric Validity & Measurement Clarifications (Corrective Baseline)
+
+- **`UX-07` (Playback Interruption Frequency):** Counts genuine playback interruptions across applicable stages (including controlled disconnect/restart events in Stage 3), not only Stage 1 error events.
+- **`UX-08` (Playback Stability):** Computed over the clean baseline observation window and retains `quality: "approximate"` because `UX-06` stall detection uses 250 ms polling.
+- **`UX-09` / `UX-10` (Recovery Time & Success Rate):** Measured strictly from **viewer-side playback resumption** (`rVFCFrameCount` / `currentTime` advancement after `interrupt_t_ms`), never publisher/SRS ingest readiness.
+- **`UX-12` (Network Adaptability):** Compares equivalent 1-viewer impaired playback against 1-viewer clean baseline (`fps_delta`, `bitrate_delta_kbps`, `buffering_freq_delta`). Single-rendition HLS runs are explicitly classified as `single_rendition_impairment_response`, not ABR.
+- **`UX-16` (Concurrent Viewer Performance):** Aggregates per-viewer `startup_time_ms`, `startup_success`, `fps`, `drop_rate_pct`, `buffering_freq`, `stability_pct`, and `worst_viewer_id`.
+- **`MQ-02` (Delivered Video FPS):** Excludes `paused: true` samples and `paused_intervals` from active duration, and is tagged `measurement_type: "browser_rendered_fps"` to distinguish it from media stream FPS.

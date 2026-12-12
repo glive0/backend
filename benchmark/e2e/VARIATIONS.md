@@ -87,3 +87,7 @@ benchmark/e2e/outputs/
 Each `VAR-*.md` / `.csv` contains:
 - **Heading (Meta Info):** Constant `Path`, all fixed baseline constants, varying `VAR-*` dimension, and trial count.
 - **Rows:** 1 row per sweep value (e.g., `24`, `30`, `50`, `60` for `VAR-01`) with the **23 primary metrics** (`UX-01`..`UX-16`, `MQ-01`..`MQ-13`) as columns plus `Run_ID` linking back to `runs/<run-id>/`.
+
+## Comprehensive Baseline Note
+
+For Path A (`rtmp_hls`) 23-metric comprehensive validation (`comprehensive_rtmp_hls.yaml`), Stage 1 uses `viewers[0].count: 1` for an uncontaminated single-viewer baseline while Stage 5 uses `scenario.concurrent_viewers: 2` for `UX-16`. Run `20261212T100638Z_comprehensive_rtmp_hls` is retained in MongoDB Atlas as a historical rejected baseline prior to 6-stage isolation.

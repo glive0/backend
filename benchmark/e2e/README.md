@@ -135,11 +135,11 @@ The framework has **23 finalized primary metrics** (**14 UX Metrics** + **9 Medi
 - **Media Quality Metrics (9):** `MQ-01` Delivered Resolution, `MQ-02` Delivered FPS, `MQ-03` Delivered Bitrate, `MQ-04` Video Frame Drop Rate, `MQ-07` Audio Continuity, `MQ-08` Delivered Audio Format, `MQ-09` Media Integrity, `MQ-12` GOP & Keyframe Consistency, `MQ-13` Media Timestamp Continuity.
 
 - **Authoritative Metric, Diagnostic & Scenario Catalogue:** See [METRICS.md](file:///D:/oplbackend/benchmark/e2e/METRICS.md)
-- **Feasibility Assessment:** See [FEASIBILITY.md](file:///D:/oplbackend/benchmark/e2e/FEASIBILITY.md)
-- **Master Implementation Roadmap (Phases 0–7):** See [MASTER_PHASE_PLAN.md](file:///D:/oplbackend/benchmark/e2e/MASTER_PHASE_PLAN.md)
-- **Traceability Matrices:** See [TRACEABILITY.md](file:///D:/oplbackend/benchmark/e2e/TRACEABILITY.md)
-- **Jira Execution Tracker (`MED`):** See [JIRA-TRACKER.md](file:///D:/oplbackend/benchmark/e2e/JIRA-TRACKER.md)
+- **MongoDB Atlas Schema (`e2e_metrics` Single Source of Truth):** See [MONGODB_SCHEMA.md](file:///D:/oplbackend/benchmark/e2e/MONGODB_SCHEMA.md)
+- **OFAT Variations & Paths A–E:** See [VARIATIONS.md](file:///D:/oplbackend/benchmark/e2e/VARIATIONS.md)
 - **Central Execution Guide:** See [HOW-TO-RUN.md](file:///D:/oplbackend/benchmark/e2e/HOW-TO-RUN.md)
+- **Jira Execution Tracker (`MED`):** See [JIRA-TRACKER.md](file:///D:/oplbackend/benchmark/e2e/JIRA-TRACKER.md)
+- **Historical Phase 0–3 Planning & Feasibility Archive:** See `benchmark/e2e/archive/` (`FEASIBILITY.md`, `MASTER_PHASE_PLAN.md`, `TRACEABILITY.md`, `METRICS_STATUS.md`, `ENVIRONMENT.md`)
 
 ### Measurement Rules & Limitations
 
@@ -275,3 +275,15 @@ Phase 0 feasibility is complete (see [FEASIBILITY.md](file:///D:/oplbackend/benc
 - **Phase 1 Prerequisites:** Python `playwright` (`1.65.3`) is installed in `benchmark/e2e/.venv`, Chrome headed/headless launch is verified, and `requestVideoFrameCallback` / `getVideoPlaybackQuality` API availability is verified. Actual `rVFC` callback progression during live playback under Playwright remains to be evidenced in Phase 1 (`MED-20`).
 - **Infrastructure Telemetry:** Decide whether to enable MediaMTX `api: true` in `infra/mediamtx/config/mediamtx.yml` (currently `api: false`) or rely on container logs + SRS downstream API.
 - **Deferred Scope (Phase 5):** Decide whether to include perceptual full-reference scoring (`MQ-05` VMAF/SSIM, `MQ-06` ViSQOL/PESQ).
+
+## 11. Corrective Comprehensive 6-Stage Isolation (Path A RTMP → HLS)
+
+`orchestrator/comprehensive_runner.py` isolates each measurement condition under a single `run_id`:
+1. **Stage 1 — Clean Baseline:** 1 viewer, uninterrupted playback, no `--test-controls`, no impairment, plus HLS segment inspection (`inspect_hls_stream`).
+2. **Stage 2 — Marker G2G & A/V Sync:** Derived marker fixture (`Media-01_sync_marker.mkv`) for `UX-03` and `UX-11`, automatically recording `provenance.is_derived_media: true`.
+3. **Stage 3 — Controlled Interruption & Recovery:** Controlled publisher disconnect/restart measuring actual viewer-side resumption (`detect_viewer_recovery`) for `UX-09`/`UX-10` and `UX-07`.
+4. **Stage 4 — Playback Control Responsiveness:** Dedicated 1-viewer `--test-controls` run for `UX-13`.
+5. **Stage 5 — Concurrent Viewers:** Simultaneous multi-viewer run aggregated via `compute_ux16_concurrent_viewers` for `UX-16`.
+6. **Stage 6 — Network Impairment:** Dedicated 1-viewer `http_impairment_proxy.py` run compared against Stage 1 clean baseline (`UX-12`, classified as `single_rendition_impairment_response` on single-rendition HLS).
+
+> **Historical Note:** Run `20261212T100638Z_comprehensive_rtmp_hls` in MongoDB Atlas is preserved as a **historical rejected baseline** from before this 6-stage isolation fix.

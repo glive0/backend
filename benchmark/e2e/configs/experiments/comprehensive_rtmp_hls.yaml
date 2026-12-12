@@ -1,0 +1,61 @@
+identity:
+  experiment_id: comprehensive_rtmp_hls
+  description: Comprehensive 23-Metric E2E Experiment - RTMP -> Local SRS -> HLS -> Local Base Player
+  tags: [comprehensive, path_a, rtmp, hls, all_23_metrics]
+profile: default
+media:
+  source:
+    fixture_id: Media-01
+    path: benchmark/media/fixtures/canonical/Media-01/source.mkv
+    video_codec: h264
+    audio_codec: aac
+    resolution: 1280x720
+    fps: 30
+    loop: true
+publisher:
+  type: ffmpeg_local
+  ingest_protocol: rtmp
+  stream_key: e2e_comp
+  encoding:
+    mode: copy
+path:
+  id: path_a_rtmp_hls
+viewers:
+  - id: viewer_1
+    protocol: hls
+    engine: mse
+    count: 1
+scenario:
+  mode: comprehensive
+  duration_sec: 12
+  recovery_duration_sec: 18
+  impairment_bandwidth_kbps: 600
+  playable_impairment_bandwidth_kbps: 1500
+  concurrent_viewers: 2
+measurement:
+  metrics:
+    - UX-01
+    - UX-02
+    - UX-03
+    - UX-04
+    - UX-05
+    - UX-06
+    - UX-07
+    - UX-08
+    - UX-09
+    - UX-10
+    - UX-11
+    - UX-12
+    - UX-13
+    - UX-16
+    - MQ-01
+    - MQ-02
+    - MQ-03
+    - MQ-04
+    - MQ-07
+    - MQ-08
+    - MQ-09
+    - MQ-12
+    - MQ-13
+evidence:
+  diagnostics: [DIAG-PUB-01, DIAG-PUB-02, DIAG-ING-01, DIAG-INF-01, DIAG-TRN-01, DIAG-HST-01]
