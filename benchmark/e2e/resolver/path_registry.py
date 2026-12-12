@@ -32,11 +32,11 @@ class PathSpec:
         if self.ingest_protocol == "srt":
             return f"srt://127.0.0.1:10080?streamid=#!::r=live/{stream_key},m=publish"
         if self.ingest_protocol == "rtsp":
-            return f"rtsp://127.0.0.1:8554/{stream_key}"
+            return f"rtsp://publisher:@127.0.0.1:8554/live/{stream_key}"
         if self.ingest_protocol == "rtsps":
-            return f"rtsps://127.0.0.1:8322/{stream_key}"
+            return f"rtsps://publisher:@127.0.0.1:8322/live/{stream_key}"
         if self.ingest_protocol == "whip":
-            return f"http://127.0.0.1:8889/{stream_key}/whip"
+            return f"http://127.0.0.1:8889/live/{stream_key}/whip"
         raise ValueError(f"Unsupported ingest_protocol: {self.ingest_protocol}")
 
     def stream_url(self, stream_key: str, base_override: str | None = None) -> str:
@@ -45,7 +45,7 @@ class PathSpec:
             return f"{base}/{stream_key}.m3u8"
         if self.playback_protocol == "whep":
             base = (base_override or "http://127.0.0.1:8889").rstrip("/")
-            return f"{base}/{stream_key}/whep"
+            return f"{base}/live/{stream_key}/whep"
         raise ValueError(f"Unsupported playback_protocol: {self.playback_protocol}")
 
 

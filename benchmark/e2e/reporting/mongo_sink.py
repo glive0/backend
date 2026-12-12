@@ -78,6 +78,8 @@ def serialize_metric_observations(
             "quality": quality,
             "status": status,
             "sweep_id": run_meta.get("sweep_id"),
+            "master_tracker_id": run_meta.get("master_tracker_id"),
+            "benchmark_set_id": run_meta.get("benchmark_set_id"),
             "path_slug": run_meta.get("path_slug"),
             "timestamp": ts,
             "git_commit": run_meta.get("provenance", {}).get("git_commit"),
@@ -254,12 +256,32 @@ def build_run_metadata_from_dir(run_dir: Path, e2e_root: Path | None = None) -> 
 
     ux02_ok = metrics_doc.get("ux_metrics", {}).get("UX-02", {}).get("value") == 100.0
     sweep_id = stage_doc.get("sweep_id") or cfg.get("scenario", {}).get("sweep_id")
+    master_tracker_id = stage_doc.get("master_tracker_id") or cfg.get("scenario", {}).get("master_tracker_id")
+    benchmark_set_id = stage_doc.get("benchmark_set_id") or cfg.get("scenario", {}).get("benchmark_set_id")
+    if not master_tracker_id or not benchmark_set_id:
+        try:
+            from master_tracker import resolve_active_tracker_and_set
+            from mongo_client import create_mongo_client, get_e2e_database
+            _c = create_mongo_client()
+            try:
+                _mt, _bs = resolve_active_tracker_and_set(get_e2e_database(_c), master_tracker_id, benchmark_set_id)
+                master_tracker_id = master_tracker_id or _mt
+                benchmark_set_id = benchmark_set_id or _bs
+            finally:
+                _c.close()
+        except Exception:
+            pass
     variation = stage_doc.get("variation") or cfg.get("variation")
     run_doc: dict[str, Any] = {
         "run_id": run_dir.name,
+        "trial_id": stage_doc.get("trial_id") or run_dir.name,
+        "attempt_number": int(stage_doc.get("attempt_number", 1)),
+        "retry_of_run_id": stage_doc.get("retry_of_run_id"),
         "sweep_id": sweep_id,
+        "master_tracker_id": master_tracker_id,
+        "benchmark_set_id": benchmark_set_id,
         "timestamp": now_utc,
-        "status": "completed",
+        "status": stage_doc.get("run_status", "completed"),
         "path_slug": path_slug,
         "variation": variation,
         "config": {

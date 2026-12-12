@@ -17,7 +17,21 @@
     rVFCAttached: false,
     frameCount: 0,
     pausedIntervals: [],
+    webrtcBitratesKbps: [],
   };
+
+  let activePC = null;
+  let prevRxBytes = null;
+  let prevRxTs = null;
+  if (typeof window.RTCPeerConnection === "function") {
+    const OrigPC = window.RTCPeerConnection;
+    window.RTCPeerConnection = function (...args) {
+      const pc = new OrigPC(...args);
+      activePC = pc;
+      return pc;
+    };
+    window.RTCPeerConnection.prototype = OrigPC.prototype;
+  }
 
   let bufferingStartPerfMs = null;
   let pauseStartPerfMs = null;
@@ -219,6 +233,22 @@
       else state.audioSilentTicks += 1;
     }
 
+    if (activePC && typeof activePC.getStats === "function") {
+      activePC.getStats().then((stats) => {
+        stats.forEach((rep) => {
+          if (rep.type === "inbound-rtp" && rep.kind === "video" && typeof rep.bytesReceived === "number") {
+            const ts = rep.timestamp || performance.now();
+            if (prevRxBytes !== null && prevRxTs !== null && ts > prevRxTs && rep.bytesReceived >= prevRxBytes) {
+              const kbps = ((rep.bytesReceived - prevRxBytes) * 8.0) / (ts - prevRxTs);
+              state.webrtcBitratesKbps.push(Number(kbps.toFixed(2)));
+            }
+            prevRxBytes = rep.bytesReceived;
+            prevRxTs = ts;
+          }
+        });
+      }).catch(() => {});
+    }
+
     state.samples.push({
       t_ms: now - startPerfMs,
       status: diag ? diag.status : null,
@@ -249,6 +279,9 @@
         av_sync_samples_ms: state.avSyncSamplesMs,
         av_sync_quality: state.avSyncSamplesMs.length > 0 ? "approximate" : "not_measured",
         audio_continuity_pct: audioContPct,
+        webrtc_bitrate_kbps: state.webrtcBitratesKbps.length > 0
+          ? Number((state.webrtcBitratesKbps.reduce((a, b) => a + b, 0) / state.webrtcBitratesKbps.length).toFixed(2))
+          : null,
         paused_intervals: state.pausedIntervals,
         samples: state.samples,
       };
