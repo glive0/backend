@@ -22,20 +22,38 @@ ALLOWED_QUALITIES = {"direct", "approximate", "not_measured"}
 ALLOWED_STATUSES = {"ok", "not_applicable", "not_measured", "invalid"}
 
 
+def load_metric_catalogue(db: Database | None = None) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Load authoritative metric catalogue from MongoDB metric_definitions with static fallback."""
+    if db is not None:
+        try:
+            docs = list(db["metric_definitions"].find({}, {"_id": 0}))
+            if docs:
+                ids = [d["metric_id"] for d in docs if "metric_id" in d]
+                meta = {d["metric_id"]: d for d in docs if "metric_id" in d}
+                return ids, meta
+        except Exception:
+            pass
+    return list(EXPECTED_METRIC_IDS), dict(EXPECTED_METRIC_META)
+
+
 def serialize_metric_observations(
     run_id: str,
     metrics_doc: dict[str, Any],
     run_meta: dict[str, Any],
+    metric_ids: list[str] | None = None,
+    metric_meta: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Serialize all 23 expected metric_observations documents, preserving null/status semantics."""
+    """Serialize all expected metric_observations documents, preserving null/status semantics."""
+    ids = metric_ids or EXPECTED_METRIC_IDS
+    meta_map = metric_meta or EXPECTED_METRIC_META
     combined = {}
     combined.update(metrics_doc.get("ux_metrics", {}))
     combined.update(metrics_doc.get("media_quality_metrics", {}))
 
     ts = run_meta.get("timestamp") or dt.datetime.now(dt.timezone.utc)
     obs_list: list[dict[str, Any]] = []
-    for mid in EXPECTED_METRIC_IDS:
-        meta = EXPECTED_METRIC_META[mid]
+    for mid in ids:
+        meta = meta_map[mid]
         entry = combined.get(mid)
         if entry is None:
             val, quality, status = None, "not_measured", "not_measured"
@@ -77,18 +95,19 @@ def persist_run(
     run_dir: Path,
     run_meta: dict[str, Any],
 ) -> dict[str, Any]:
-    """Persist e2e_runs + all 23 metric_observations idempotently; never raise on DB failure."""
+    """Persist e2e_runs + all expected metric_observations idempotently; never raise on DB failure."""
     run_id = run_meta["run_id"]
     metrics_file = run_dir / "metrics.json"
     metrics_doc = json.loads(metrics_file.read_text(encoding="utf-8"))
-    observations = serialize_metric_observations(run_id, metrics_doc, run_meta)
+    metric_ids, metric_meta = load_metric_catalogue(db)
+    observations = serialize_metric_observations(run_id, metrics_doc, run_meta, metric_ids, metric_meta)
 
     prev_attempts = int(run_meta.get("persistence_status", {}).get("attempts", 0))
     status_record: dict[str, Any] = {
         "state": "pending",
-        "expected_metric_count": len(EXPECTED_METRIC_IDS),
+        "expected_metric_count": len(metric_ids),
         "persisted_metric_count": 0,
-        "missing_metric_ids": list(EXPECTED_METRIC_IDS),
+        "missing_metric_ids": list(metric_ids),
         "attempts": prev_attempts + 1,
         "last_error": None,
     }
@@ -175,7 +194,7 @@ def build_run_metadata_from_dir(run_dir: Path, e2e_root: Path | None = None) -> 
     path_id = cfg.get("path", {}).get("id", "")
     ingest = pub.get("ingest_protocol", "")
     playback = viewers[0].get("protocol", "") if viewers else ""
-    path_slug = f"{ingest}_{playback}" if ingest and playback else path_id
+    path_slug = stage_doc.get("path_slug") or (f"{ingest}_{playback}" if ingest and playback else path_id)
 
     candidate_refs: list[tuple[str, str]] = [
         ("config.resolved.yaml", "resolved_config"),
@@ -234,13 +253,15 @@ def build_run_metadata_from_dir(run_dir: Path, e2e_root: Path | None = None) -> 
         evidence_summary["artifact_count"] = len(evidence_refs)
 
     ux02_ok = metrics_doc.get("ux_metrics", {}).get("UX-02", {}).get("value") == 100.0
+    sweep_id = stage_doc.get("sweep_id") or cfg.get("scenario", {}).get("sweep_id")
+    variation = stage_doc.get("variation") or cfg.get("variation")
     run_doc: dict[str, Any] = {
         "run_id": run_dir.name,
-        "sweep_id": None,
+        "sweep_id": sweep_id,
         "timestamp": now_utc,
         "status": "completed",
         "path_slug": path_slug,
-        "variation": None,
+        "variation": variation,
         "config": {
             "publisher_type": pub.get("type"),
             "resolution": src.get("resolution"),
@@ -304,6 +325,22 @@ def persist_run_from_dir(run_dir: Path, db_name: str = "e2e_metrics") -> dict[st
             client.close()
     (run_dir / "persistence_status.json").write_text(json.dumps(status, indent=2), encoding="utf-8")
     return status
+
+
+def upsert_sweep(db: Database | None, sweep_doc: dict[str, Any]) -> bool:
+    """Create or update a sweep document in MongoDB Atlas."""
+    if db is None:
+        return False
+    db["sweeps"].replace_one({"sweep_id": sweep_doc["sweep_id"]}, sweep_doc, upsert=True)
+    return True
+
+
+def save_analysis_report(db: Database | None, report_doc: dict[str, Any]) -> bool:
+    """Persist an analysis_reports document in MongoDB Atlas (MongoDB-only report store)."""
+    if db is None:
+        return False
+    db["analysis_reports"].replace_one({"report_id": report_doc["report_id"]}, report_doc, upsert=True)
+    return True
 
 
 def main() -> int:
