@@ -1,0 +1,122 @@
+# Declarative OFAT Variation Registry (VAR-01 to VAR-13)
+# Add new variations or sweep values here without modifying Python orchestration.
+schema_version: "1.0.0"
+
+variations:
+  VAR-01:
+    dimension: fps
+    type: media_fixture
+    values: [24, 30, 50, 60]
+    fixture_pattern: "var01_fps/720p_{value}fps.mkv"
+    applicable_paths: all
+
+  VAR-02:
+    dimension: resolution
+    type: media_fixture
+    values: ["640x360", "854x480", "1280x720", "1920x1080"]
+    fixture_map:
+      "640x360": "var02_resolution/360p_30fps.mkv"
+      "854x480": "var02_resolution/480p_30fps.mkv"
+      "1280x720": "var02_resolution/720p_30fps.mkv"
+      "1920x1080": "var02_resolution/1080p_30fps.mkv"
+    applicable_paths: all
+
+  VAR-03:
+    dimension: codec
+    type: media_fixture
+    values: ["H.264+AAC", "H.264+Opus", "VP8+Opus", "VP9+Opus", "AV1+Opus"]
+    fixture_map:
+      "H.264+AAC": "var03_codec/h264_aac.mkv"
+      "H.264+Opus": "var03_codec/h264_opus.mkv"
+      "VP8+Opus": "var03_codec/vp8_opus.webm"
+      "VP9+Opus": "var03_codec/vp9_opus.webm"
+      "AV1+Opus": "var03_codec/av1_opus.webm"
+    path_codec_support:
+      rtmp_hls: ["H.264+AAC"]
+      rtmps_hls: ["H.264+AAC"]
+      srt_hls: ["H.264+AAC"]
+      rtsp_hls: ["H.264+AAC"]
+      rtsps_hls: ["H.264+AAC"]
+      whip_hls: ["H.264+Opus", "H.264+AAC"]
+      whip_whep: ["H.264+Opus", "VP8+Opus", "VP9+Opus", "AV1+Opus"]
+      path_e_hls: ["H.264+Opus"]
+      path_e_whep: ["H.264+Opus", "VP8+Opus", "VP9+Opus", "AV1+Opus"]
+
+  VAR-04:
+    dimension: video_bitrate_kbps
+    type: media_fixture
+    values: [500, 1000, 2500, 4000, 6000]
+    fixture_pattern: "var04_bitrate/720p_{value}k.mkv"
+    applicable_paths: all
+
+  VAR-05:
+    dimension: gop_frames
+    type: media_fixture
+    values: [30, 60, 120]
+    fixture_pattern: "var05_gop/720p_gop{value}.mkv"
+    applicable_paths: all
+
+  VAR-06:
+    dimension: audio_bitrate_kbps
+    type: media_fixture
+    values: [64, 128, 192, 256]
+    fixture_pattern: "var06_audio_bitrate/720p_a{value}k.mkv"
+    applicable_paths: all
+
+  VAR-07:
+    dimension: viewers
+    type: scenario_param
+    param: concurrent_viewers
+    values: [1, 5, 10, 25]
+    applicable_paths: all
+
+  VAR-08:
+    dimension: downlink_cap_kbps
+    type: scenario_param
+    param: playable_impairment_kbps
+    values: ["uncapped", 2500, 1200, 600]
+    applicable_paths: [rtmp_hls, rtmps_hls, srt_hls, rtsp_hls, rtsps_hls, whip_hls, path_e_hls]
+
+  VAR-09:
+    dimension: duration_sec
+    type: media_fixture_and_duration
+    values: ["60s"]
+    duration_map:
+      "60s": 60
+    fixture_map:
+      "60s": "var09_soak/720p_5m.mkv"
+    applicable_paths: all
+
+  VAR-10:
+    dimension: publisher_type
+    type: publisher_mode
+    values: ["ffmpeg", "obs", "rootencoder", "haishinkit", "browser_whip"]
+    automated_values: ["ffmpeg"]
+    applicable_paths: all
+
+  VAR-11:
+    dimension: rate_control_bframes
+    type: media_fixture
+    values: ["cbr_bf0", "vbr_bf0", "vbr_bf2"]
+    fixture_map:
+      "cbr_bf0": "var11_rate_control/720p_cbr_bf0.mkv"
+      "vbr_bf0": "var11_rate_control/720p_vbr_bf0.mkv"
+      "vbr_bf2": "var11_rate_control/720p_vbr_bf2.mkv"
+    applicable_paths: all
+
+  VAR-12:
+    dimension: uplink_cap_kbps
+    type: scenario_param
+    param: uplink_cap_kbps
+    values: ["uncapped", 2500, 1000]
+    applicable_paths: all
+
+  VAR-13:
+    dimension: audio_sample_rate_channels
+    type: media_fixture
+    values: ["44100_stereo", "48000_mono", "44100_mono"]
+    fixture_map:
+      "44100_stereo": "var13_audio_format/720p_44k_stereo.mkv"
+      "48000_mono": "var13_audio_format/720p_48k_mono.mkv"
+      "44100_mono": "var13_audio_format/720p_44k_mono.mkv"
+    applicable_paths: all

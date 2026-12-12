@@ -1,132 +1,182 @@
-"""OFAT Path-constant sweep runner writing outputs/<path_slug>/VAR-XX_*.{md,csv}."""
+"""MongoDB-only OFAT Sweep Orchestrator across all 9 pipeline paths and VAR-01..VAR-13.
+
+All run metadata, 23 metric_observations per trial, sweeps, and analysis_reports
+are persisted exclusively to MongoDB Atlas (no permanent local runs/ or outputs/).
+"""
 from __future__ import annotations
 
 import argparse
-import csv
+import datetime as dt
 import json
-import subprocess
 import sys
+import tempfile
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any
 
 E2E_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = E2E_ROOT.parent.parent
-PYTHON = str(E2E_ROOT / ".venv" / "Scripts" / "python.exe")
-VAR_ROOT = REPO_ROOT / "benchmark" / "media" / "fixtures" / "variations"
+DEFAULT_MEDIA = REPO_ROOT / "benchmark" / "media" / "fixtures" / "canonical" / "Media-01" / "source.mkv"
 
-sys.path.insert(0, str(E2E_ROOT / "collectors"))
+sys.path.insert(0, str(E2E_ROOT / "orchestrator"))
 sys.path.insert(0, str(E2E_ROOT / "reporting"))
-from media_collector import inspect_hls_stream  # noqa: E402
-from result_builder import build_run_report  # noqa: E402
+sys.path.insert(0, str(E2E_ROOT / "resolver"))
+
+from comprehensive_runner import run_comprehensive_pipeline  # noqa: E402
+from mongo_client import create_mongo_client, get_e2e_database  # noqa: E402
+from mongo_sink import save_analysis_report, upsert_sweep  # noqa: E402
+from path_registry import (  # noqa: E402
+    PATH_SPECS,
+    get_applicable_values,
+    load_variations_registry,
+    resolve_variation_trial,
+)
 
 
-def wait_srs_stream(name: str, timeout_s: int = 15) -> bool:
-    for _ in range(timeout_s):
-        try:
-            data = json.loads(urllib.request.urlopen("http://127.0.0.1:1985/api/v1/streams/", timeout=3).read())
-            if any(s.get("name") == name and s.get("publish", {}).get("active") for s in data.get("streams", [])):
-                return True
-        except Exception:
-            pass
-        time.sleep(1)
-    return False
+def build_sweep_plan(
+    path_slugs: list[str],
+    var_ids: list[str],
+    default_media: Path = DEFAULT_MEDIA,
+) -> list[dict[str, Any]]:
+    """Build deterministic OFAT trial list from declarative paths & variations.yaml."""
+    reg = load_variations_registry()
+    plan: list[dict[str, Any]] = []
+    for pslug in path_slugs:
+        for vid in var_ids:
+            vals = get_applicable_values(vid, pslug, registry=reg)
+            if not vals:
+                continue
+            trials = [resolve_variation_trial(vid, v, default_media, registry=reg) for v in vals]
+            plan.append({
+                "path_slug": pslug,
+                "var_id": vid,
+                "dimension": reg[vid]["dimension"],
+                "planned_values": vals,
+                "trials": trials,
+            })
+    return plan
 
 
-def run_single_rtmp_hls(stream_name: str, media_file: Path, duration_s: int, run_dir: Path) -> dict[str, Any]:
-    (run_dir / "raw" / "player").mkdir(parents=True, exist_ok=True)
-    (run_dir / "raw" / "media").mkdir(parents=True, exist_ok=True)
+def execute_sweep(
+    path_slug: str,
+    var_id: str,
+    duration: int = 12,
+    default_media: Path = DEFAULT_MEDIA,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    plan_items = build_sweep_plan([path_slug], [var_id], default_media=default_media)
+    if not plan_items:
+        return {"path_slug": path_slug, "var_id": var_id, "status": "not_applicable", "trials": 0}
 
-    rtmp_url = f"rtmp://127.0.0.1:1935/live/{stream_name}"
-    hls_url = f"http://127.0.0.1:8080/live/{stream_name}.m3u8"
-    pub = subprocess.Popen(
-        ["ffmpeg", "-re", "-stream_loop", "-1", "-i", str(media_file), "-c", "copy", "-f", "flv", rtmp_url],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    try:
-        if not wait_srs_stream(stream_name, 15):
-            raise RuntimeError(f"Stream {stream_name} did not become active on SRS")
-        time.sleep(3)
-        viewer = subprocess.Popen([
-            PYTHON, str(E2E_ROOT / "player" / "browser_driver.py"),
-            "--player-url", "http://127.0.0.1:5173/", "--protocol", "hls", "--stream-url", hls_url,
-            "--duration", str(duration_s), "--out", str(run_dir / "raw" / "player" / "viewer_1.json"),
-        ])
-        viewer.wait(timeout=duration_s + 30)
-        probe = inspect_hls_stream(hls_url, run_dir / "raw" / "media")
-        return build_run_report(run_dir, media_probe=probe, scheduled_active_ms=duration_s * 1000.0)
-    finally:
-        pub.terminate()
-        pub.wait(timeout=5)
-
-
-def run_var01_rtmp_hls(duration_s: int = 12) -> tuple[Path, Path]:
-    out_dir = E2E_ROOT / "outputs" / "rtmp_hls"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    item = plan_items[0]
     ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    sweep_id = f"{ts}_{path_slug}_{var_id.lower()}"
+    now_utc = dt.datetime.now(dt.timezone.utc)
 
-    rows: list[dict[str, Any]] = []
-    for fps in (24, 30, 50, 60):
-        media = VAR_ROOT / "var01_fps" / f"720p_{fps}fps.mkv"
-        run_dir = E2E_ROOT / "runs" / f"{ts}_rtmp_hls_var01_{fps}fps"
-        print(f"Running VAR-01 FPS={fps} -> {run_dir.name} ...")
-        doc = run_single_rtmp_hls(f"e2e_var01_{fps}fps", media, duration_s, run_dir)
-        ux = doc["ux_metrics"]
-        mq = doc["media_quality_metrics"]
-        rows.append({
-            "FPS": fps,
-            "Resolution": "1280x720",
-            "Codec": "H.264+AAC",
-            "UX-01_ms": ux["UX-01"]["value"],
-            "UX-02_%": ux["UX-02"]["value"],
-            "UX-04_cnt": ux["UX-04"]["value"],
-            "UX-05_ms": ux["UX-05"]["value"],
-            "UX-08_%": ux["UX-08"]["value"],
-            "MQ-01": mq["MQ-01"]["value"],
-            "MQ-02_fps": mq["MQ-02"]["value"],
-            "MQ-03_kbps": mq["MQ-03"]["value"],
-            "MQ-04_%": mq["MQ-04"]["value"],
-            "MQ-07_%": mq["MQ-07"]["value"],
-            "MQ-09_err": mq["MQ-09"]["value"],
-            "MQ-12_gop_s": mq["MQ-12"]["value"],
-            "MQ-13_pts": mq["MQ-13"]["value"],
-            "Run_ID": run_dir.name,
-        })
+    sweep_doc: dict[str, Any] = {
+        "sweep_id": sweep_id,
+        "name": f"{path_slug} {var_id} ({item['dimension']})",
+        "status": "planned" if dry_run else "running",
+        "path_slug": path_slug,
+        "variation": {"var_id": var_id, "dimension": item["dimension"]},
+        "planned_values": item["planned_values"],
+        "planned_repetitions": 1,
+        "expected_runs": len(item["trials"]),
+        "completed_runs": 0,
+        "failed_runs": 0,
+        "started_at": now_utc,
+        "completed_at": None,
+        "created_at": now_utc,
+        "schema_version": "1.0.0",
+    }
 
-    csv_path = out_dir / "VAR-01_fps.csv"
-    md_path = out_dir / "VAR-01_fps.md"
-    headers = list(rows[0].keys())
-    with csv_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=headers)
-        writer.writeheader()
-        writer.writerows(rows)
+    if dry_run:
+        return {
+            "sweep_id": sweep_id,
+            "path_slug": path_slug,
+            "var_id": var_id,
+            "planned_values": item["planned_values"],
+            "expected_runs": len(item["trials"]),
+            "dry_run": True,
+        }
 
-    md_lines = [
-        "# Sweep Report: `rtmp_hls` — `VAR-01` (FPS)",
-        "",
-        "- **Pipeline:** `Path A (RTMP → SRS → HLS → Base Player)`",
-        "- **Constant:** `Resolution = 1280x720`, `Codec = H.264+AAC-LC`, `Bitrate = 2500 kbps`",
-        "- **Varying:** `FPS` (`24`, `30`, `50`, `60`)",
-        "",
-        "| " + " | ".join(headers) + " |",
-        "|" + "|".join(["---"] * len(headers)) + "|",
-    ]
-    for r in rows:
-        md_lines.append("| " + " | ".join(str(r[h]) for h in headers) + " |")
-    md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
-    return md_path, csv_path
+    client = create_mongo_client()
+    db = get_e2e_database(client)
+    source_run_ids: list[str] = []
+    try:
+        upsert_sweep(db, sweep_doc)
+        for trial in item["trials"]:
+            val_slug = str(trial["value"]).replace("+", "_").replace(" ", "")
+            run_id = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{path_slug}_{var_id.lower()}_{val_slug}"
+            ov = trial["overrides"]
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    run_dir = Path(tmp) / run_id
+                    run_dir.mkdir(parents=True, exist_ok=True)
+                    p_status = run_comprehensive_pipeline(
+                        run_dir=run_dir,
+                        media_path=trial["media_path"],
+                        path_slug=path_slug,
+                        duration=duration,
+                        stage1_duration=int(ov["duration"]) if "duration" in ov else None,
+                        concurrent_viewers=int(ov.get("concurrent_viewers", 2)),
+                        playable_impairment_kbps=int(ov.get("playable_impairment_kbps", 1500)),
+                        uplink_cap_kbps=int(ov["uplink_cap_kbps"]) if "uplink_cap_kbps" in ov else None,
+                        sweep_id=sweep_id,
+                        var_id=var_id,
+                        var_value=trial["value"],
+                    )
+                if p_status.get("state") == "complete":
+                    sweep_doc["completed_runs"] += 1
+                    source_run_ids.append(run_id)
+                else:
+                    sweep_doc["failed_runs"] += 1
+            except Exception:
+                sweep_doc["failed_runs"] += 1
+            upsert_sweep(db, sweep_doc)
+
+        sweep_doc["completed_at"] = dt.datetime.now(dt.timezone.utc)
+        if sweep_doc["failed_runs"] == 0:
+            sweep_doc["status"] = "completed"
+        elif sweep_doc["completed_runs"] > 0:
+            sweep_doc["status"] = "partial"
+        else:
+            sweep_doc["status"] = "failed"
+        upsert_sweep(db, sweep_doc)
+
+        save_analysis_report(
+            db,
+            {
+                "report_id": f"rpt_{sweep_id}",
+                "report_type": "ofat_sweep_summary",
+                "sweep_id": sweep_id,
+                "source_run_ids": source_run_ids,
+                "path_slug": path_slug,
+                "variation": sweep_doc["variation"],
+                "config_snapshot": {"planned_values": item["planned_values"], "duration_sec": duration},
+                "generated_at": dt.datetime.now(dt.timezone.utc),
+                "schema_version": "1.0.0",
+            },
+        )
+        return sweep_doc
+    finally:
+        client.close()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Path-constant OFAT sweep.")
-    parser.add_argument("--path", default="rtmp_hls", choices=["rtmp_hls"])
-    parser.add_argument("--var", default="VAR-01", choices=["VAR-01"])
+    parser = argparse.ArgumentParser(description="MongoDB-only OFAT sweep orchestrator across all paths & variations.")
+    parser.add_argument("--path", default="rtmp_hls", help="Path slug or 'all'")
+    parser.add_argument("--var", default="VAR-01", help="Variation ID (e.g. VAR-01) or 'all'")
     parser.add_argument("--duration", type=int, default=12)
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    md_path, csv_path = run_var01_rtmp_hls(duration_s=args.duration)
-    print("Wrote:", md_path)
-    print("Wrote:", csv_path)
+
+    reg = load_variations_registry()
+    paths = list(PATH_SPECS.keys()) if args.path == "all" else [args.path]
+    var_ids = list(reg.keys()) if args.var == "all" else [args.var]
+
+    results = [execute_sweep(p, v, duration=args.duration, dry_run=args.dry_run) for p in paths for v in var_ids]
+    print(json.dumps(results, indent=2, default=str))
     return 0
 
 

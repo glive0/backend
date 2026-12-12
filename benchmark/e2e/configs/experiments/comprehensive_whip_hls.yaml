@@ -1,0 +1,73 @@
+evidence:
+  diagnostics:
+  - DIAG-PUB-01
+  - DIAG-PUB-02
+  - DIAG-ING-01
+  - DIAG-INF-01
+  - DIAG-TRN-01
+  - DIAG-HST-01
+identity:
+  description: Comprehensive 23-Metric E2E Experiment - whip_hls (WHIP -> HLS)
+  experiment_id: comprehensive_whip_hls
+  tags:
+  - comprehensive
+  - path_c
+  - whip
+  - hls
+  - all_23_metrics
+measurement:
+  metrics:
+  - UX-01
+  - UX-02
+  - UX-03
+  - UX-04
+  - UX-05
+  - UX-06
+  - UX-07
+  - UX-08
+  - UX-09
+  - UX-10
+  - UX-11
+  - UX-12
+  - UX-13
+  - UX-16
+  - MQ-01
+  - MQ-02
+  - MQ-03
+  - MQ-04
+  - MQ-07
+  - MQ-08
+  - MQ-09
+  - MQ-12
+  - MQ-13
+media:
+  source:
+    audio_codec: opus
+    fixture_id: Media-02
+    fps: 30
+    loop: true
+    path: benchmark/media/fixtures/canonical/Media-02/source.mkv
+    resolution: 1280x720
+    video_codec: h264
+path:
+  id: path_c_whip_hls
+  slug: whip_hls
+profile: default
+publisher:
+  encoding:
+    mode: copy
+  ingest_protocol: whip
+  stream_key: e2e_whip_hls
+  type: ffmpeg_local
+scenario:
+  concurrent_viewers: 2
+  duration_sec: 12
+  impairment_bandwidth_kbps: 600
+  mode: comprehensive
+  playable_impairment_bandwidth_kbps: 1500
+  recovery_duration_sec: 18
+viewers:
+- count: 1
+  engine: mse
+  id: viewer_1
+  protocol: hls

@@ -1,0 +1,71 @@
+evidence:
+  diagnostics:
+  - DIAG-PUB-01
+  - DIAG-PUB-02
+  - DIAG-ING-01
+  - DIAG-INF-01
+  - DIAG-TRN-01
+  - DIAG-HST-01
+identity:
+  description: Comprehensive 23-Metric E2E Experiment - whip_whep (WHIP -> WHEP)
+  experiment_id: comprehensive_whip_whep
+  tags:
+  - comprehensive
+  - path_d
+  - whip
+  - whep
+  - all_23_metrics
+measurement:
+  metrics:
+  - UX-01
+  - UX-02
+  - UX-03
+  - UX-04
+  - UX-05
+  - UX-06
+  - UX-07
+  - UX-08
+  - UX-09
+  - UX-10
+  - UX-11
+  - UX-12
+  - UX-13
+  - UX-16
+  - MQ-01
+  - MQ-02
+  - MQ-03
+  - MQ-04
+  - MQ-07
+  - MQ-08
+  - MQ-09
+  - MQ-12
+  - MQ-13
+media:
+  source:
+    audio_codec: opus
+    fixture_id: Media-02
+    fps: 30
+    loop: true
+    path: benchmark/media/fixtures/canonical/Media-02/source.mkv
+    resolution: 1280x720
+    video_codec: h264
+path:
+  id: path_d_whip_whep
+  slug: whip_whep
+profile: default
+publisher:
+  encoding:
+    mode: copy
+  ingest_protocol: whip
+  stream_key: e2e_whip_whep
+  type: ffmpeg_local
+scenario:
+  concurrent_viewers: 2
+  duration_sec: 12
+  mode: comprehensive
+  recovery_duration_sec: 18
+viewers:
+- count: 1
+  engine: whep
+  id: viewer_1
+  protocol: whep

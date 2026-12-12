@@ -287,3 +287,10 @@ Phase 0 feasibility is complete (see [FEASIBILITY.md](file:///D:/oplbackend/benc
 6. **Stage 6 — Network Impairment:** Dedicated 1-viewer `http_impairment_proxy.py` run compared against Stage 1 clean baseline (`UX-12`, classified as `single_rendition_impairment_response` on single-rendition HLS).
 
 > **Historical Note:** Run `20261212T100638Z_comprehensive_rtmp_hls` in MongoDB Atlas is preserved as a **historical rejected baseline** from before this 6-stage isolation fix.
+
+## 12. All-Path & All-Variation Extensibility (MongoDB-Only Persistence)
+
+- **Pre-generated Path Configs (`configs/experiments/comprehensive_<path_slug>.yaml`):** All 9 path variants (`rtmp_hls`, `rtmps_hls`, `srt_hls`, `rtsp_hls`, `rtsps_hls`, `whip_hls`, `whip_whep`, `path_e_hls`, `path_e_whep`) have validated experiment configs.
+- **Declarative Variation Registry (`configs/variations.yaml` + `resolver/path_registry.py`):** Defines `VAR-01`–`VAR-13`, fixture mappings, and path applicability declaratively; future variation additions require only YAML/MongoDB updates.
+- **Dynamic Metric Catalogue (`reporting/mongo_sink.py`):** `load_metric_catalogue()` reads `metric_definitions` from MongoDB Atlas (with static fallback) so future metrics propagate without code rewrites.
+- **MongoDB-Only Sweeps (`orchestrator/matrix_sweep.py`):** Runs any `--path <slug|all>` × `--var <VAR-XX|all>` in ephemeral temp directories and persists `sweeps`, `e2e_runs`, `metric_observations`, and `analysis_reports` exclusively to MongoDB Atlas (no permanent local `runs/` or `outputs/`).
