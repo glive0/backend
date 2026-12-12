@@ -94,3 +94,9 @@ Every run enforces: `Resolve → Validate → Present Resolved Configuration →
 1. Inspect `benchmark/e2e/runs/<run-id>/events.ndjson` to identify the last completed stage.
 2. Run cleanup to ensure zero orphan FFmpeg/Chrome/WHEP sessions (`VAL-09`).
 3. Re-run from the `Resolve → Validate → Approve` gate; do not reuse partial raw directories.
+
+## 16. Master Tracker, Benchmark Sets & Insights Workflow
+- **Link sweeps to a Benchmark Set:** Pass `--master-tracker-id MT-001 --benchmark-set-id MT-001-SET-001` to `orchestrator/matrix_sweep.py` (or `comprehensive_runner.py`).
+- **Evaluate 16-Category Insights:** Call `analytics/insights_engine.py` (`evaluate_insights_for_set(db, tracker_id, set_id)`).
+- **Compare Generations:** Call `analytics/cross_analytics.py` (`compare_benchmark_sets(db, tracker_id, ref_set_id, tgt_set_id)`).
+- **Archive / Deletion Preview:** Use `reporting/archival.py` (`archive_benchmark_set`, `preview_deletion`, `approve_and_purge_set`); automatic deletion is never performed.

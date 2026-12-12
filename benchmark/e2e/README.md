@@ -294,3 +294,11 @@ Phase 0 feasibility is complete (see [FEASIBILITY.md](file:///D:/oplbackend/benc
 - **Declarative Variation Registry (`configs/variations.yaml` + `resolver/path_registry.py`):** Defines `VAR-01`–`VAR-13`, fixture mappings, and path applicability declaratively; future variation additions require only YAML/MongoDB updates.
 - **Dynamic Metric Catalogue (`reporting/mongo_sink.py`):** `load_metric_catalogue()` reads `metric_definitions` from MongoDB Atlas (with static fallback) so future metrics propagate without code rewrites.
 - **MongoDB-Only Sweeps (`orchestrator/matrix_sweep.py`):** Runs any `--path <slug|all>` × `--var <VAR-XX|all>` in ephemeral temp directories and persists `sweeps`, `e2e_runs`, `metric_observations`, and `analysis_reports` exclusively to MongoDB Atlas (no permanent local `runs/` or `outputs/`).
+
+## 13. Master Tracker, Benchmark Sets & 16-Category Insights
+
+- **Architecture & Schema:** See [MASTER_TRACKER_ARCHITECTURE.md](file:///D:/oplbackend/benchmark/e2e/MASTER_TRACKER_ARCHITECTURE.md) and [MONGODB_SCHEMA.md](file:///D:/oplbackend/benchmark/e2e/MONGODB_SCHEMA.md).
+- **Schema Migration (Additive, Non-Destructive):** `reporting/mongo_migration.py` (`migrate_schema(db)`).
+- **Tracker & Set Management:** `reporting/master_tracker.py` & `reporting/benchmark_set.py` (immutable `configuration_snapshot`, `applicability_matrix`, dynamic `coverage`, and lifecycle enforcement).
+- **16-Category Insights & Cross-Set Analytics:** `analytics/insights_engine.py` (`INS-01`–`INS-16`) & `analytics/cross_analytics.py` (`7` report types with comparability validation).
+- **Archival & Governance:** `reporting/archival.py` (`archive_benchmark_set`, `restore_benchmark_set`, `preview_deletion`, `approve_and_purge_set`).

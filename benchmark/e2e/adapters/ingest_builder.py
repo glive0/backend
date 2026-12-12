@@ -23,8 +23,8 @@ def build_ingest_command(cfg: dict[str, Any]) -> list[str]:
     if proto in {"rtsp", "rtsps"}:
         scheme = "rtsps" if proto == "rtsps" else "rtsp"
         port = 8322 if proto == "rtsps" else 8554
-        return [*base, "-f", "rtsp", f"{scheme}://127.0.0.1:{port}/{stream_key}"]
+        return [*base, "-f", "rtsp", f"{scheme}://publisher:@127.0.0.1:{port}/live/{stream_key}"]
     if proto == "whip":
-        return [*base, "-f", "whip", f"{mtx['whip_base_url']}/{stream_key}/whip"]
+        return [*base, "-f", "whip", f"{mtx['whip_base_url']}/live/{stream_key}/whip"]
 
     raise ValueError(f"Unsupported ingest_protocol: {proto}")

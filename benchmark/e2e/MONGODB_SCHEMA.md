@@ -275,3 +275,28 @@ Report types: `sweep_summary`, `variation_analysis`, `cross_path_comparison`, `r
 - `e2e_runs` stores compact `stage_summaries` and `evidence_summary` alongside expanded `evidence_refs` for all stage artifacts (`raw/player/*.json`, `stage_summaries.json`, HLS segments).
 - `orchestrator/cleanup.py` verifies `persistence_status.state == "complete"`, `obs_count == 23`, `evidence_summary`, and `stage_summaries` (when `stage_summaries.json` exists) in MongoDB Atlas before removing local temporary run artifacts.
 - Historical rejected baseline `20261212T100638Z_comprehensive_rtmp_hls` remains unmodified in `e2e_metrics`.
+
+---
+
+## Additive Extension: Master Tracker, Benchmark Sets & Insights (`v1.1.0`)
+
+### New Collections (8–10)
+8. **`master_trackers`**: One document per benchmarking initiative (`master_tracker_id` unique), tracking `scope`, `baseline_set_id`, and `latest_set_id` without embedding sets or runs.
+9. **`benchmark_sets`**: One immutable generation per configuration (`benchmark_set_id` unique, `{master_tracker_id, set_number}` unique), freezing `configuration_snapshot` (SHA-256 hashes), `applicability_matrix`, `coverage`, `analysis`, `lifecycle` (`draft` → `validated` → `running` → `execution_complete` → `analysis_running` → `completed` | `partial` | `failed` | `archived`), `parent_set_id`, and `baseline_set_id`.
+10. **`insights`**: One document per `(benchmark_set_id, category_id, scope_key, analysis_version)` covering all `16` categories (`INS-01`–`INS-16`), storing `evaluation_status`, `findings[]`, `evidence` provenance IDs, `analysis`, and `lifecycle` (`active` | `superseded` | `archived`).
+
+### Extended Reference Fields on Existing Collections
+- `sweeps`: `master_tracker_id`, `benchmark_set_id`
+- `e2e_runs`: `master_tracker_id`, `benchmark_set_id`
+- `metric_observations`: `master_tracker_id`, `benchmark_set_id`
+- `analysis_reports`: `master_tracker_id`, `benchmark_set_ids`, `source_insight_ids`, `comparison_scope`, `reference_set_id`, `target_set_id`
+
+### New Indexes (M0-Conscious Minimal Set)
+- `master_trackers`: `uniq_master_tracker_id`
+- `benchmark_sets`: `uniq_benchmark_set_id`, `uniq_tracker_set_num` (`master_tracker_id, set_number`), `idx_tracker_status`, `idx_tracker_created`
+- `sweeps`: `idx_set_path` (`benchmark_set_id, path_slug`)
+- `e2e_runs`: `idx_set_path` (`benchmark_set_id, path_slug`), `idx_set_trial` (`{"benchmark_set_id": 1, "trial_id": 1}`) for logical-trial retry and resume lookups.
+- `metric_observations`: `idx_set_path_metric` (`benchmark_set_id, path_slug, metric_id`)
+- `insights`: `uniq_insight_scope_ver` (`benchmark_set_id, category_id, scope_key, analysis.analysis_version`), `idx_set_cat_scope` (`benchmark_set_id, category_id, scope.scope_type, scope.pipeline_path`), `idx_tracker_cat` (`master_tracker_id, category_id`)
+- `analysis_reports`: `idx_tracker_type_gen` (`master_tracker_id, report_type, generated_at`)
+- **Historical Compatibility & Live Atlas State (`e2e_metrics`):** Additive 10-collection schema preserves full compatibility with historical records (no automatic historical backfill). All 10 collections and indexes are migrated; `MT-001` (`active`) and `MT-001-SET-001` (`validated`, `expected_runs: 359`) are initialized with `0` test runs/observations.

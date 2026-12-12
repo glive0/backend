@@ -25,6 +25,7 @@ E2E_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(E2E_ROOT / "collectors"))
 sys.path.insert(0, str(E2E_ROOT / "media"))
 sys.path.insert(0, str(E2E_ROOT / "metrics"))
+sys.path.insert(0, str(E2E_ROOT / "orchestrator"))
 sys.path.insert(0, str(E2E_ROOT / "reporting"))
 sys.path.insert(0, str(E2E_ROOT / "resolver"))
 
@@ -41,6 +42,7 @@ from recovery_metrics import (  # noqa: E402
     detect_viewer_recovery,
 )
 from result_builder import build_run_report  # noqa: E402
+from rtsp_pull_controller import RtspPullController  # noqa: E402
 from ux_metrics import compute_phase1_ux_metrics, compute_phase5_timing_metrics  # noqa: E402
 
 
@@ -63,15 +65,32 @@ def _wait_stream_ready(spec: PathSpec, stream_name: str, timeout_s: int = 25) ->
     return False
 
 
+def _start_opus_to_aac_bridge(stream_key: str, duration_s: int) -> subprocess.Popen[bytes]:
+    """Path C / Path E HLS transcode bridge: MediaMTX (Opus) -> FFmpeg (-c:v copy, -c:a aac) -> SRS RTMP."""
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", f"rtsp://publisher:@127.0.0.1:8554/live/{stream_key}",
+        "-t", str(duration_s),
+        "-c:v", "copy",
+        "-c:a", "aac", "-b:a", "128k",
+        "-f", "flv", f"rtmp://127.0.0.1:1935/live/{stream_key}",
+    ]
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def _start_ffmpeg_pub(
     spec: PathSpec,
     media_path: Path,
     stream_key: str,
     duration_s: int,
     uplink_cap_kbps: int | None = None,
-) -> subprocess.Popen[bytes]:
+) -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes] | None, RtspPullController | None]:
     audio_codec = "libopus" if spec.ingest_protocol == "whip" else "aac"
     rate_args = ["-maxrate", f"{uplink_cap_kbps}k", "-bufsize", f"{uplink_cap_kbps * 2}k"] if uplink_cap_kbps else []
+    pull_ctrl: RtspPullController | None = None
+    if spec.path_group == "Path B":
+        pull_ctrl = RtspPullController(grace_period_sec=2.0)
+        pull_ctrl.viewer_joined("viewer_1", time.monotonic())
     cmd = [
         "ffmpeg", "-y", "-re", "-stream_loop", "-1", "-i", str(media_path),
         "-t", str(duration_s),
@@ -80,7 +99,12 @@ def _start_ffmpeg_pub(
         "-c:a", audio_codec, "-b:a", "128k",
         "-f", spec.ffmpeg_format, spec.ingest_url(stream_key),
     ]
-    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pub = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    bridge: subprocess.Popen[bytes] | None = None
+    if spec.ingest_protocol == "whip" and spec.playback_protocol == "hls":
+        time.sleep(2.0)
+        bridge = _start_opus_to_aac_bridge(stream_key, duration_s)
+    return pub, bridge, pull_ctrl
 
 
 def _run_viewer(
@@ -112,8 +136,21 @@ def _load_telemetry(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8-sig")).get("telemetry", {})
 
 
-def _stop_proc(proc: subprocess.Popen[bytes] | None) -> None:
-    if proc is None or proc.poll() is not None:
+def _stop_proc(
+    proc: subprocess.Popen[bytes] | tuple[subprocess.Popen[bytes], subprocess.Popen[bytes] | None, RtspPullController | None] | None,
+) -> None:
+    if proc is None:
+        return
+    if isinstance(proc, tuple):
+        pub, bridge, pull_ctrl = proc
+        if pull_ctrl is not None:
+            now = time.monotonic()
+            pull_ctrl.viewer_left("viewer_1", now)
+            pull_ctrl.tick(now + pull_ctrl.grace_period_sec + 0.1)
+        _stop_proc(bridge)
+        _stop_proc(pub)
+        return
+    if proc.poll() is not None:
         return
     proc.terminate()
     try:
@@ -134,6 +171,11 @@ def run_comprehensive_pipeline(
     playable_impairment_kbps: int = 1500,
     uplink_cap_kbps: int | None = None,
     sweep_id: str | None = None,
+    master_tracker_id: str | None = None,
+    benchmark_set_id: str | None = None,
+    trial_id: str | None = None,
+    attempt_number: int = 1,
+    retry_of_run_id: str | None = None,
     var_id: str | None = None,
     var_value: Any = None,
 ) -> dict[str, Any]:
@@ -399,6 +441,11 @@ def run_comprehensive_pipeline(
     summaries_doc: dict[str, Any] = {
         "path_slug": path_slug,
         "sweep_id": sweep_id,
+        "master_tracker_id": master_tracker_id,
+        "benchmark_set_id": benchmark_set_id,
+        "trial_id": trial_id,
+        "attempt_number": attempt_number,
+        "retry_of_run_id": retry_of_run_id,
         "variation": variation_doc,
         "provenance_flags": {
             "is_derived_media": True,
@@ -439,6 +486,8 @@ def main() -> int:
     parser.add_argument("--impairment-kbps", type=int, default=600)
     parser.add_argument("--playable-impairment-kbps", type=int, default=1500)
     parser.add_argument("--sweep-id", default=None)
+    parser.add_argument("--master-tracker-id", default=None)
+    parser.add_argument("--benchmark-set-id", default=None)
     parser.add_argument("--var-id", default=None)
     parser.add_argument("--var-value", default=None)
     args = parser.parse_args()
@@ -458,6 +507,8 @@ def main() -> int:
                 impairment_kbps=args.impairment_kbps,
                 playable_impairment_kbps=args.playable_impairment_kbps,
                 sweep_id=args.sweep_id,
+                master_tracker_id=args.master_tracker_id,
+                benchmark_set_id=args.benchmark_set_id,
                 var_id=args.var_id,
                 var_value=args.var_value,
             )
@@ -473,6 +524,8 @@ def main() -> int:
         impairment_kbps=args.impairment_kbps,
         playable_impairment_kbps=args.playable_impairment_kbps,
         sweep_id=args.sweep_id,
+        master_tracker_id=args.master_tracker_id,
+        benchmark_set_id=args.benchmark_set_id,
         var_id=args.var_id,
         var_value=args.var_value,
     )
