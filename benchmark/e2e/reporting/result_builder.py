@@ -1,4 +1,4 @@
-"""Builds metrics.json and summary.md from preserved raw telemetry (Phases 1-7)."""
+"""Builds metrics.json from preserved raw telemetry (MongoDB is the permanent report store)."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from typing import Any
 E2E_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(E2E_ROOT / "metrics"))
 from media_quality_metrics import compute_phase1_mq_metrics, compute_phase5_mq_metrics  # noqa: E402
-from recovery_metrics import compute_phase6_recovery_metrics  # noqa: E402
+from recovery_metrics import compute_network_adaptability, compute_phase6_recovery_metrics  # noqa: E402
 from ux_metrics import compute_phase1_ux_metrics, compute_phase5_timing_metrics  # noqa: E402
 
 
@@ -19,9 +19,11 @@ def build_run_report(
     media_probe: dict[str, Any] | None = None,
     scheduled_active_ms: float = 12000.0,
     recovery_times_ms: list[float | None] | None = None,
+    impairment_comparison: tuple[dict[str, Any], dict[str, Any]] | None = None,
+    extra_ux: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     viewer_file = run_dir / "raw" / "player" / "viewer_1.json"
-    data = json.loads(viewer_file.read_text(encoding="utf-8"))
+    data = json.loads(viewer_file.read_text(encoding="utf-8-sig"))
     telemetry = data.get("telemetry", {})
 
     ux = compute_phase1_ux_metrics(telemetry)
@@ -40,6 +42,10 @@ def build_run_report(
             control_latencies_ms=telemetry.get("control_latencies_ms", []),
         )
     )
+    if impairment_comparison is not None:
+        ux.update(compute_network_adaptability(impairment_comparison[0], impairment_comparison[1]))
+    if extra_ux:
+        ux.update(extra_ux)
 
     mq = compute_phase1_mq_metrics(telemetry)
     mq.update(compute_phase5_mq_metrics(telemetry, media_probe=media_probe))
@@ -54,20 +60,11 @@ def build_run_report(
 
     metrics_doc = {"run_dir": str(run_dir), "ux_metrics": ux, "media_quality_metrics": mq}
     (run_dir / "metrics.json").write_text(json.dumps(metrics_doc, indent=2), encoding="utf-8")
-
-    lines = ["# Run Summary", "", "## UX Metrics", "| ID | Metric | Value | Unit | Quality | Status |", "|---|---|---|---|---|---|"]
-    for k, v in sorted(ux.items()):
-        lines.append(f"| {k} | {v['name']} | {v['value']} | {v['unit']} | {v['quality']} | {v['status']} |")
-    lines += ["", "## Media Quality Metrics", "| ID | Metric | Value | Unit | Quality | Status |", "|---|---|---|---|---|---|"]
-    for k, v in sorted(mq.items()):
-        lines.append(f"| {k} | {v['name']} | {v['value']} | {v['unit']} | {v['quality']} | {v['status']} |")
-
-    (run_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return metrics_doc
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build metrics.json and summary.md for a run.")
+    parser = argparse.ArgumentParser(description="Build metrics.json for a run.")
     parser.add_argument("--run-dir", type=Path, required=True)
     args = parser.parse_args()
     build_run_report(args.run_dir)

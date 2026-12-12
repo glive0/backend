@@ -1,0 +1,4 @@
+playwright==1.65.3
+pyyaml==6.0.4
+pymongo==4.20.3
+dnspython==2.9.2

@@ -16,9 +16,11 @@
     audioSilentTicks: 0,
     rVFCAttached: false,
     frameCount: 0,
+    pausedIntervals: [],
   };
 
   let bufferingStartPerfMs = null;
+  let pauseStartPerfMs = null;
   let lastCurrentTime = -1;
   let lastProgressPerfMs = performance.now();
   let stallStartPerfMs = null;
@@ -97,8 +99,18 @@
       }
     });
 
+    video.addEventListener("pause", () => {
+      if (state.firstFramePerfMs !== null && pauseStartPerfMs === null) {
+        pauseStartPerfMs = performance.now();
+      }
+    });
+
     video.addEventListener("playing", () => {
       const now = performance.now();
+      if (pauseStartPerfMs !== null) {
+        state.pausedIntervals.push([pauseStartPerfMs - startPerfMs, now - startPerfMs]);
+        pauseStartPerfMs = null;
+      }
       video.muted = false;
       video.volume = 1.0;
       if (audioCtx && audioCtx.state === "suspended") {
@@ -213,6 +225,8 @@
       error: diag ? diag.error : null,
       videoWidth: video ? video.videoWidth : 0,
       videoHeight: video ? video.videoHeight : 0,
+      paused: video ? video.paused : false,
+      currentTime: video ? video.currentTime : 0,
       totalVideoFrames: q ? q.totalVideoFrames : null,
       droppedVideoFrames: q ? q.droppedVideoFrames : null,
       rVFCFrameCount: state.frameCount,
@@ -235,6 +249,7 @@
         av_sync_samples_ms: state.avSyncSamplesMs,
         av_sync_quality: state.avSyncSamplesMs.length > 0 ? "approximate" : "not_measured",
         audio_continuity_pct: audioContPct,
+        paused_intervals: state.pausedIntervals,
         samples: state.samples,
       };
     },
