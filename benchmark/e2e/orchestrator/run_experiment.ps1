@@ -64,14 +64,19 @@ try {
     if (-not $ingestLive) { throw "Ingest stream e2e_phase1 did not become active on SRS" }
     & "$PSScriptRoot\log_event.ps1" -EventsFile $EventsFile -Source "ingest" -EventType "ingest_live" -Message "e2e_phase1"
 
-    # 5. Run Playwright browser_driver.py -> collector.js -> player_collector.py
-    $hlsUrl = "http://127.0.0.1:8080/live/e2e_phase1.m3u8"
-    $playerOut = Join-Path $RawDir "player\viewer_1.json"
-    & $Python (Join-Path $E2ERoot "player\browser_driver.py") --player-url "http://127.0.0.1:5173/" --protocol hls --stream-url $hlsUrl --duration 12 --out $playerOut --events $EventsFile
-
-    # 6. Compute metrics & build report
-    & $Python (Join-Path $E2ERoot "reporting\result_builder.py") --run-dir $RunDir
+    # 5 & 6. Execute either comprehensive 23-metric lifecycle or single-stage playback
+    $resolvedContent = Get-Content -Path $ResolvedYaml -Raw
+    if ($resolvedContent -match "mode:\s*comprehensive") {
+        & $Python (Join-Path $E2ERoot "orchestrator\comprehensive_runner.py") --run-dir $RunDir --media $mediaPath --duration 12
+    } else {
+        $hlsUrl = "http://127.0.0.1:8080/live/e2e_phase1.m3u8"
+        $playerOut = Join-Path $RawDir "player\viewer_1.json"
+        & $Python (Join-Path $E2ERoot "player\browser_driver.py") --player-url "http://127.0.0.1:5173/" --protocol hls --stream-url $hlsUrl --duration 12 --out $playerOut --events $EventsFile
+        & $Python (Join-Path $E2ERoot "reporting\result_builder.py") --run-dir $RunDir
+        & $Python (Join-Path $E2ERoot "reporting\mongo_sink.py") --run-dir $RunDir
+    }
     & "$PSScriptRoot\log_event.ps1" -EventsFile $EventsFile -Source "orchestrator" -EventType "run_completed" -Message $RunId
+    & $Python (Join-Path $E2ERoot "orchestrator\cleanup.py") --run-dir $RunDir
     Write-Host "Run completed: $RunDir"
 }
 finally {

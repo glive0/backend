@@ -5,7 +5,8 @@ from typing import Any
 
 
 def compute_phase1_mq_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
-    samples = [s for s in telemetry.get("samples", []) if s.get("videoWidth", 0) > 0]
+    # Exclude paused samples so browser-rendered FPS reflects uninterrupted playback
+    samples = [s for s in telemetry.get("samples", []) if s.get("videoWidth", 0) > 0 and not s.get("paused", False)]
     if not samples:
         return {
             "MQ-01": {"name": "Delivered Video Resolution", "value": None, "unit": "px", "quality": "not_measured", "status": "not_measured"},
@@ -17,7 +18,9 @@ def compute_phase1_mq_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
     first = samples[0]
     res = f"{last['videoWidth']}x{last['videoHeight']}"
 
-    dt_s = max(0.001, (last["t_ms"] - first["t_ms"]) / 1000.0)
+    paused_ms = sum(max(0.0, float(e) - float(s)) for s, e in telemetry.get("paused_intervals", []))
+    raw_dt_ms = max(0.0, float(last["t_ms"]) - float(first["t_ms"]))
+    dt_s = max(0.001, (raw_dt_ms - paused_ms) / 1000.0)
     df_rvfc = last.get("rVFCFrameCount", 0) - first.get("rVFCFrameCount", 0)
     fps = round(df_rvfc / dt_s, 2) if len(samples) >= 2 and dt_s > 0.5 else None
 
@@ -33,6 +36,7 @@ def compute_phase1_mq_metrics(telemetry: dict[str, Any]) -> dict[str, Any]:
             "unit": "fps",
             "quality": "direct" if fps is not None else "not_measured",
             "status": "ok" if fps is not None else "not_measured",
+            "measurement_type": "browser_rendered_fps",
         },
         "MQ-04": {
             "name": "Video Frame Drop Rate",

@@ -47,8 +47,14 @@ Evaluates viewer-perceived UX and delivered Media Quality across Paths **A–E**
 Every run enforces: `Resolve → Validate → Present Resolved Configuration → User Approval → Execute`. Execution must not start until the user approves the resolved configuration.
 
 ## 9. Exact Execution Commands
-- Single experiment (`./run.sh <experiment.yaml>`): *Pending implementation — to be populated in Phase 1.*
-- Full matrix (`./matrix.sh`): *Pending implementation — to be populated in Phase 7.*
+- **Comprehensive 23-metric run (`comprehensive_rtmp_hls.yaml`):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File D:\oplbackend\benchmark\e2e\orchestrator\run_experiment.ps1 -ExperimentPath D:\oplbackend\benchmark\e2e\configs\experiments\comprehensive_rtmp_hls.yaml
+  ```
+- **Cleanup after verified MongoDB persistence:**
+  ```powershell
+  D:\oplbackend\benchmark\e2e\.venv\Scripts\python.exe D:\oplbackend\benchmark\e2e\orchestrator\cleanup.py --run-dir D:\oplbackend\benchmark\e2e\runs\<run-id>
+  ```
 
 ## 10. Browser / Player Startup and Connection
 - **When `player.deployment_mode: local`:** Start the existing Base Player dev server:
@@ -63,7 +69,9 @@ Every run enforces: `Resolve → Validate → Present Resolved Configuration →
 - `player_collector.py`, `media_collector.py`, `pipeline_collector.sh`: *Pending implementation — to be populated in Phases 1 & 5.*
 
 ## 12. Result and Evidence Locations
-- Self-contained run directory `benchmark/e2e/runs/<run-id>/` (`config.resolved.yaml`, `environment.json`, `events.ndjson`, `raw/`, `metrics.json`, `summary.md`): *Pending implementation — to be populated in Phase 1.*
+- **Authoritative Permanent Store:** MongoDB Atlas (`e2e_metrics` → `e2e_runs` + 23 `metric_observations` per run, including compact `stage_summaries` and `evidence_summary`).
+- **Temporary Local Operational Artifacts:** `benchmark/e2e/runs/<run-id>/` (`config.resolved.yaml`, `environment.json`, `events.ndjson`, `stage_summaries.json`, `raw/`, `metrics.json`, `persistence_status.json`). Permanent per-run `summary.md` reports are not maintained; temporary artifacts are cleaned via `orchestrator/cleanup.py` only after MongoDB persistence (`23/23` observations + `evidence_summary` + `stage_summaries`) is verified complete.
+- **Historical Runs:** `20261212T093338Z_phase1_rtmp_hls` (Phase 1 baseline) and `20261212T100638Z_comprehensive_rtmp_hls` (historical rejected baseline prior to 6-stage isolation) are preserved unmodified in MongoDB Atlas.
 
 ## 13. Report Generation and Interpretation
 - `reporting/result_builder.py` (Phase 1), `reporting/aggregate.py` & `reporting/compare.py` (Phase 7): *Pending implementation.*
