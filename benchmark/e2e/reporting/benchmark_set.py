@@ -269,10 +269,13 @@ def refresh_set_coverage_and_status(db: Database, benchmark_set_id: str) -> dict
     if not sdoc:
         raise ValueError(f"Benchmark Set '{benchmark_set_id}' not found.")
 
-    runs = list(db["e2e_runs"].find({"benchmark_set_id": benchmark_set_id}, {"_id": 0}))
-    sweeps = list(db["sweeps"].find({"benchmark_set_id": benchmark_set_id}, {"_id": 0}))
-    obs = list(db["metric_observations"].find({"benchmark_set_id": benchmark_set_id}, {"_id": 0}))
-    insights = list(db["insights"].find({"benchmark_set_id": benchmark_set_id, "lifecycle.status": "active"}, {"_id": 0}))
+    runs = list(db["e2e_runs"].find(
+        {"benchmark_set_id": benchmark_set_id},
+        {"_id": 0, "run_id": 1, "trial_id": 1, "attempt_number": 1, "status": 1, "path_slug": 1, "persistence_status.state": 1, "execution_validity.player_session_valid": 1},
+    ))
+    sweeps = list(db["sweeps"].find({"benchmark_set_id": benchmark_set_id}, {"_id": 0, "path_slug": 1, "status": 1}))
+    obs = list(db["metric_observations"].find({"benchmark_set_id": benchmark_set_id}, {"_id": 0, "status": 1}))
+    insights = list(db["insights"].find({"benchmark_set_id": benchmark_set_id, "lifecycle.status": "active"}, {"_id": 0, "scope.pipeline_path": 1}))
     reports_count = db["analysis_reports"].count_documents({"benchmark_set_ids": benchmark_set_id})
 
     # Group runs by logical trial_id (fallback to run_id for legacy/unlinked trials)

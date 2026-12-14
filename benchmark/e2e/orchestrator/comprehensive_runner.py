@@ -54,7 +54,15 @@ def _wait_stream_ready(spec: PathSpec, stream_name: str, timeout_s: int = 25) ->
                 data = json.loads(urllib.request.urlopen("http://127.0.0.1:1985/api/v1/streams/", timeout=2).read())
                 for s in data.get("streams", []):
                     if s.get("name") == stream_name and s.get("publish", {}).get("active"):
-                        return True
+                        if spec.playback_protocol == "hls":
+                            try:
+                                if urllib.request.urlopen(spec.stream_url(stream_name), timeout=2).status == 200:
+                                    time.sleep(3.0)
+                                    return True
+                            except Exception:
+                                pass
+                        else:
+                            return True
             except Exception:
                 pass
         else:
@@ -69,7 +77,7 @@ def _start_opus_to_aac_bridge(stream_key: str, duration_s: int) -> subprocess.Po
     """Path C / Path E HLS transcode bridge: MediaMTX (Opus) -> FFmpeg (-c:v copy, -c:a aac) -> SRS RTMP."""
     cmd = [
         "ffmpeg", "-y",
-        "-i", f"rtsp://publisher:@127.0.0.1:8554/live/{stream_key}",
+        "-i", f"rtsp://127.0.0.1:8554/live/{stream_key}",
         "-t", str(duration_s),
         "-c:v", "copy",
         "-c:a", "aac", "-b:a", "128k",
@@ -87,6 +95,7 @@ def _start_ffmpeg_pub(
 ) -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes] | None, RtspPullController | None]:
     audio_codec = "libopus" if spec.ingest_protocol == "whip" else "aac"
     rate_args = ["-maxrate", f"{uplink_cap_kbps}k", "-bufsize", f"{uplink_cap_kbps * 2}k"] if uplink_cap_kbps else []
+    tls_args = ["-tls_verify", "0"] if spec.ingest_protocol in {"rtmps", "rtsps"} else []
     pull_ctrl: RtspPullController | None = None
     if spec.path_group == "Path B":
         pull_ctrl = RtspPullController(grace_period_sec=2.0)
@@ -97,6 +106,7 @@ def _start_ffmpeg_pub(
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-g", "30",
         *rate_args,
         "-c:a", audio_codec, "-b:a", "128k",
+        *tls_args,
         "-f", spec.ffmpeg_format, spec.ingest_url(stream_key),
     ]
     pub = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -222,13 +232,20 @@ def run_comprehensive_pipeline(
     if not derived_fixture.exists():
         generate_sync_marker_fixture(media_path, derived_fixture, duration_sec=max(20, duration + 10))
     s2_key = f"comp_{path_slug}_marker"
-    if spec.ingest_protocol == "rtmp":
-        marker_pub: subprocess.Popen[bytes] = subprocess.Popen(
-            [py_exe, str(E2E_ROOT / "media" / "marker_generator.py"), str(derived_fixture), spec.ingest_url(s2_key), str(duration + 14)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-    else:
-        marker_pub = _start_ffmpeg_pub(spec, derived_fixture, s2_key, duration + 14)
+    audio_codec = "libopus" if spec.ingest_protocol == "whip" else "aac"
+    marker_proc = subprocess.Popen(
+        [
+            py_exe, str(E2E_ROOT / "media" / "marker_generator.py"),
+            str(derived_fixture), spec.ingest_url(s2_key), str(duration + 14),
+            spec.ffmpeg_format, audio_codec,
+        ],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    marker_bridge: subprocess.Popen[bytes] | None = None
+    if spec.ingest_protocol == "whip" and spec.playback_protocol == "hls":
+        time.sleep(2.0)
+        marker_bridge = _start_opus_to_aac_bridge(s2_key, duration + 14)
+    marker_pub: Any = (marker_proc, marker_bridge, None)
     _wait_stream_ready(spec, s2_key, timeout_s=25)
     vm_path = raw_player / "viewer_marker.json"
     vm = _run_viewer(py_exe, spec, player_url, spec.stream_url(s2_key), duration, vm_path)
@@ -319,7 +336,7 @@ def run_comprehensive_pipeline(
     # Stage 5: Simultaneous Concurrent Viewers (UX-16)
     print(f"[Stage 5/6] ({path_slug}) Concurrent {concurrent_viewers}-viewer performance...")
     s5_key = f"comp_{path_slug}_conc"
-    pub5 = _start_ffmpeg_pub(spec, media_path, s5_key, duration + 16)
+    pub5 = _start_ffmpeg_pub(spec, media_path, s5_key, duration + 25)
     _wait_stream_ready(spec, s5_key, timeout_s=25)
     conc_procs: list[tuple[str, Path, subprocess.Popen[bytes]]] = []
     for idx in range(1, concurrent_viewers + 1):

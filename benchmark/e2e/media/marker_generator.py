@@ -48,8 +48,15 @@ def _render_marker_strip(epoch_ms: int, flash: bool) -> bytes:
     return row * 32
 
 
-def publish_marker_rtmp(source_path: Path, rtmp_url: str, duration_sec: int = 20) -> int:
-    """Publish Media-01 video + live binary wall-clock marker + 1Hz flash/tone sync to RTMP for UX-03/UX-11."""
+def publish_marker_rtmp(
+    source_path: Path,
+    rtmp_url: str,
+    duration_sec: int = 20,
+    fmt: str = "flv",
+    audio_codec: str = "aac",
+) -> int:
+    """Publish Media-01 video + live binary wall-clock marker + 1Hz flash/tone sync for UX-03/UX-11."""
+    tls_args = ["-tls_verify", "0"] if rtmp_url.startswith(("rtmps://", "rtsps://")) else []
     cmd = [
         "ffmpeg", "-y", "-re", "-stream_loop", "-1", "-i", str(source_path),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "400x32", "-r", "30", "-i", "pipe:0",
@@ -57,8 +64,9 @@ def publish_marker_rtmp(source_path: Path, rtmp_url: str, duration_sec: int = 20
         "-map", "[v]", "-map", "0:a",
         "-t", str(duration_sec),
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "30",
-        "-c:a", "aac", "-b:a", "128k",
-        "-f", "flv", rtmp_url,
+        "-c:a", audio_codec, "-b:a", "128k",
+        *tls_args,
+        "-f", fmt, rtmp_url,
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert proc.stdin is not None
@@ -88,4 +96,12 @@ def publish_marker_rtmp(source_path: Path, rtmp_url: str, duration_sec: int = 20
 
 if __name__ == "__main__":
     if len(sys.argv) >= 3:
-        sys.exit(publish_marker_rtmp(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20))
+        sys.exit(
+            publish_marker_rtmp(
+                Path(sys.argv[1]),
+                sys.argv[2],
+                int(sys.argv[3]) if len(sys.argv) > 3 else 20,
+                sys.argv[4] if len(sys.argv) > 4 else "flv",
+                sys.argv[5] if len(sys.argv) > 5 else "aac",
+            )
+        )
