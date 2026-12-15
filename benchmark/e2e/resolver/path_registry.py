@@ -62,7 +62,8 @@ class PathSpec:
             return f"rtsps://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8322/live/{stream_key}"
         if self.ingest_protocol == "whip":
             u, p = _get_mediamtx_credentials()
-            return f"http://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8889/live/{stream_key}/whip"
+            prefix = "rtc" if self.path_slug == "whip_whep" else "hls"
+            return f"http://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8889/{prefix}/{stream_key}/whip"
         raise ValueError(f"Unsupported ingest_protocol: {self.ingest_protocol}")
 
     def stream_url(self, stream_key: str, base_override: str | None = None) -> str:
@@ -71,7 +72,8 @@ class PathSpec:
             return f"{base}/{stream_key}.m3u8"
         if self.playback_protocol == "whep":
             base = (base_override or "http://127.0.0.1:8889").rstrip("/")
-            return f"{base}/live/{stream_key}/whep"
+            prefix = "rtc" if self.path_slug == "whip_whep" else "hls"
+            return f"{base}/{prefix}/{stream_key}/whep"
         raise ValueError(f"Unsupported playback_protocol: {self.playback_protocol}")
 
 

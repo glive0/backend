@@ -11,6 +11,7 @@
     errors: [],
     samples: [],
     g2gSamplesMs: [],
+    hlsPairedSamples: [],
     avSyncSamplesMs: [],
     audioActiveTicks: 0,
     audioSilentTicks: 0,
@@ -33,6 +34,7 @@
     window.RTCPeerConnection.prototype = OrigPC.prototype;
   }
 
+  const MAX_PAIRED_SAMPLES = 300;
   let bufferingStartPerfMs = null;
   let pauseStartPerfMs = null;
   let lastCurrentTime = -1;
@@ -87,6 +89,31 @@
       const g2g = nowMs - srcMs;
       if (g2g >= 0 && g2g < 60000) {
         state.g2gSamplesMs.push(g2g);
+        const hlsEng = window.__MPL_HLS_ENGINE__ || null;
+        if (hlsEng && typeof hlsEng.latency === "number" && Number.isFinite(hlsEng.latency)) {
+          const hlsLatencyS = Number(hlsEng.latency.toFixed(4));
+          const hlsTargetLatencyS = typeof hlsEng.targetLatency === "number" && Number.isFinite(hlsEng.targetLatency)
+            ? Number(hlsEng.targetLatency.toFixed(4))
+            : null;
+          const liveSyncPosS = typeof hlsEng.liveSyncPosition === "number" && Number.isFinite(hlsEng.liveSyncPosition)
+            ? Number(hlsEng.liveSyncPosition.toFixed(4))
+            : null;
+          const currentTimeS = typeof video.currentTime === "number" && Number.isFinite(video.currentTime)
+            ? Number(video.currentTime.toFixed(4))
+            : null;
+          state.hlsPairedSamples.push({
+            t_ms: Number((performance.now() - startPerfMs).toFixed(1)),
+            g2g_ms: g2g,
+            hls_latency_s: hlsLatencyS,
+            hls_target_latency_s: hlsTargetLatencyS,
+            current_time_s: currentTimeS,
+            live_sync_pos_s: liveSyncPosS,
+            est_upstream_delay_ms: Number((g2g - hlsLatencyS * 1000.0).toFixed(2)),
+          });
+          if (state.hlsPairedSamples.length > MAX_PAIRED_SAMPLES) {
+            state.hlsPairedSamples.shift();
+          }
+        }
       }
       // Block 48: visual flash sync marker
       if (luma(48) > 160) {
@@ -284,6 +311,8 @@
           : null,
         paused_intervals: state.pausedIntervals,
         samples: state.samples,
+        hls_paired_samples: state.hlsPairedSamples,
+        hls_playlist_telemetry: window.__MPL_HLS_TELEMETRY__ || null,
       };
     },
   };

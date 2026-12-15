@@ -54,16 +54,20 @@ def publish_marker_rtmp(
     duration_sec: int = 20,
     fmt: str = "flv",
     audio_codec: str = "aac",
+    gop_frames: int = 30,
+    strict_gop: bool = False,
 ) -> int:
     """Publish Media-01 video + live binary wall-clock marker + 1Hz flash/tone sync for UX-03/UX-11."""
     tls_args = ["-tls_verify", "0"] if rtmp_url.startswith(("rtmps://", "rtsps://")) else []
+    sc_args = ["-sc_threshold", "0"] if strict_gop else []
     cmd = [
         "ffmpeg", "-y", "-re", "-stream_loop", "-1", "-i", str(source_path),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "400x32", "-r", "30", "-i", "pipe:0",
         "-filter_complex", "[0:v][1:v]overlay=0:0[v]",
         "-map", "[v]", "-map", "0:a",
         "-t", str(duration_sec),
-        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "30",
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", str(gop_frames),
+        *sc_args,
         "-c:a", audio_codec, "-b:a", "128k",
         *tls_args,
         "-f", fmt, rtmp_url,
@@ -103,5 +107,7 @@ if __name__ == "__main__":
                 int(sys.argv[3]) if len(sys.argv) > 3 else 20,
                 sys.argv[4] if len(sys.argv) > 4 else "flv",
                 sys.argv[5] if len(sys.argv) > 5 else "aac",
+                int(sys.argv[6]) if len(sys.argv) > 6 else 30,
+                sys.argv[7].lower() in {"1", "true", "yes"} if len(sys.argv) > 7 else False,
             )
         )
