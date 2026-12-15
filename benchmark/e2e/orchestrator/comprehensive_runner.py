@@ -54,7 +54,15 @@ def _wait_stream_ready(spec: PathSpec, stream_name: str, timeout_s: int = 25) ->
                 data = json.loads(urllib.request.urlopen("http://127.0.0.1:1985/api/v1/streams/", timeout=2).read())
                 for s in data.get("streams", []):
                     if s.get("name") == stream_name and s.get("publish", {}).get("active"):
-                        return True
+                        if spec.playback_protocol == "hls":
+                            try:
+                                if urllib.request.urlopen(spec.stream_url(stream_name), timeout=2).status == 200:
+                                    time.sleep(3.0)
+                                    return True
+                            except Exception:
+                                pass
+                        else:
+                            return True
             except Exception:
                 pass
         else:
@@ -65,28 +73,19 @@ def _wait_stream_ready(spec: PathSpec, stream_name: str, timeout_s: int = 25) ->
     return False
 
 
-def _start_opus_to_aac_bridge(stream_key: str, duration_s: int) -> subprocess.Popen[bytes]:
-    """Path C / Path E HLS transcode bridge: MediaMTX (Opus) -> FFmpeg (-c:v copy, -c:a aac) -> SRS RTMP."""
-    cmd = [
-        "ffmpeg", "-y",
-        "-i", f"rtsp://publisher:@127.0.0.1:8554/live/{stream_key}",
-        "-t", str(duration_s),
-        "-c:v", "copy",
-        "-c:a", "aac", "-b:a", "128k",
-        "-f", "flv", f"rtmp://127.0.0.1:1935/live/{stream_key}",
-    ]
-    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
 def _start_ffmpeg_pub(
     spec: PathSpec,
     media_path: Path,
     stream_key: str,
     duration_s: int,
     uplink_cap_kbps: int | None = None,
+    gop_frames: int = 30,
+    strict_gop: bool = False,
 ) -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes] | None, RtspPullController | None]:
     audio_codec = "libopus" if spec.ingest_protocol == "whip" else "aac"
     rate_args = ["-maxrate", f"{uplink_cap_kbps}k", "-bufsize", f"{uplink_cap_kbps * 2}k"] if uplink_cap_kbps else []
+    tls_args = ["-tls_verify", "0"] if spec.ingest_protocol in {"rtmps", "rtsps"} else []
+    sc_args = ["-sc_threshold", "0"] if strict_gop else []
     pull_ctrl: RtspPullController | None = None
     if spec.path_group == "Path B":
         pull_ctrl = RtspPullController(grace_period_sec=2.0)
@@ -94,17 +93,15 @@ def _start_ffmpeg_pub(
     cmd = [
         "ffmpeg", "-y", "-re", "-stream_loop", "-1", "-i", str(media_path),
         "-t", str(duration_s),
-        "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-g", "30",
+        "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-g", str(gop_frames),
+        *sc_args,
         *rate_args,
         "-c:a", audio_codec, "-b:a", "128k",
+        *tls_args,
         "-f", spec.ffmpeg_format, spec.ingest_url(stream_key),
     ]
     pub = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    bridge: subprocess.Popen[bytes] | None = None
-    if spec.ingest_protocol == "whip" and spec.playback_protocol == "hls":
-        time.sleep(2.0)
-        bridge = _start_opus_to_aac_bridge(stream_key, duration_s)
-    return pub, bridge, pull_ctrl
+    return pub, None, pull_ctrl
 
 
 def _run_viewer(
@@ -178,6 +175,8 @@ def run_comprehensive_pipeline(
     retry_of_run_id: str | None = None,
     var_id: str | None = None,
     var_value: Any = None,
+    gop_frames: int = 30,
+    strict_gop: bool = False,
 ) -> dict[str, Any]:
     py_exe = sys.executable
     spec = get_path_spec(path_slug)
@@ -191,7 +190,7 @@ def run_comprehensive_pipeline(
     # Stage 1: Clean 1-viewer uninterrupted baseline
     print(f"[Stage 1/6] ({path_slug}) Clean 1-viewer baseline ({s1_dur}s)...")
     s1_key = f"comp_{path_slug}_base"
-    pub1 = _start_ffmpeg_pub(spec, media_path, s1_key, s1_dur + 18, uplink_cap_kbps=uplink_cap_kbps)
+    pub1 = _start_ffmpeg_pub(spec, media_path, s1_key, s1_dur + 18, uplink_cap_kbps=uplink_cap_kbps, gop_frames=gop_frames, strict_gop=strict_gop)
     _wait_stream_ready(spec, s1_key, timeout_s=25)
     v1_path = raw_player / "viewer_1.json"
     v1 = _run_viewer(py_exe, spec, player_url, spec.stream_url(s1_key), s1_dur, v1_path)
@@ -222,13 +221,16 @@ def run_comprehensive_pipeline(
     if not derived_fixture.exists():
         generate_sync_marker_fixture(media_path, derived_fixture, duration_sec=max(20, duration + 10))
     s2_key = f"comp_{path_slug}_marker"
-    if spec.ingest_protocol == "rtmp":
-        marker_pub: subprocess.Popen[bytes] = subprocess.Popen(
-            [py_exe, str(E2E_ROOT / "media" / "marker_generator.py"), str(derived_fixture), spec.ingest_url(s2_key), str(duration + 14)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-    else:
-        marker_pub = _start_ffmpeg_pub(spec, derived_fixture, s2_key, duration + 14)
+    audio_codec = "libopus" if spec.ingest_protocol == "whip" else "aac"
+    marker_proc = subprocess.Popen(
+        [
+            py_exe, str(E2E_ROOT / "media" / "marker_generator.py"),
+            str(derived_fixture), spec.ingest_url(s2_key), str(duration + 14),
+            spec.ffmpeg_format, audio_codec, str(gop_frames), "1" if strict_gop else "0",
+        ],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    marker_pub: Any = (marker_proc, None, None)
     _wait_stream_ready(spec, s2_key, timeout_s=25)
     vm_path = raw_player / "viewer_marker.json"
     vm = _run_viewer(py_exe, spec, player_url, spec.stream_url(s2_key), duration, vm_path)
@@ -250,7 +252,7 @@ def run_comprehensive_pipeline(
     # Stage 3: Controlled Interruption & Viewer Recovery (UX-07, UX-09, UX-10)
     print(f"[Stage 3/6] ({path_slug}) Controlled disconnect/restart & viewer recovery...")
     s3_key = f"comp_{path_slug}_rec"
-    pub3a = _start_ffmpeg_pub(spec, media_path, s3_key, 25)
+    pub3a = _start_ffmpeg_pub(spec, media_path, s3_key, 25, gop_frames=gop_frames, strict_gop=strict_gop)
     _wait_stream_ready(spec, s3_key, timeout_s=20)
     vr_path = raw_player / "viewer_recovery.json"
     viewer_start_mono = time.monotonic()
@@ -259,7 +261,7 @@ def run_comprehensive_pipeline(
     interrupt_t_ms = (time.monotonic() - viewer_start_mono) * 1000.0
     _stop_proc(pub3a)
     time.sleep(2.0)
-    pub3b = _start_ffmpeg_pub(spec, media_path, s3_key, 18)
+    pub3b = _start_ffmpeg_pub(spec, media_path, s3_key, 18, gop_frames=gop_frames, strict_gop=strict_gop)
     _wait_stream_ready(spec, s3_key, timeout_s=15)
     vr.wait()
     _stop_proc(pub3b)
@@ -296,7 +298,7 @@ def run_comprehensive_pipeline(
     # Stage 4: Dedicated Playback Control Responsiveness (UX-13)
     print(f"[Stage 4/6] ({path_slug}) Dedicated Pause/Play control responsiveness...")
     s4_key = f"comp_{path_slug}_ctrl"
-    pub4 = _start_ffmpeg_pub(spec, media_path, s4_key, duration + 14)
+    pub4 = _start_ffmpeg_pub(spec, media_path, s4_key, duration + 14, gop_frames=gop_frames, strict_gop=strict_gop)
     _wait_stream_ready(spec, s4_key, timeout_s=20)
     vc_path = raw_player / "viewer_controls.json"
     vc = _run_viewer(py_exe, spec, player_url, spec.stream_url(s4_key), max(6, duration // 2), vc_path, test_controls=True)
@@ -319,7 +321,7 @@ def run_comprehensive_pipeline(
     # Stage 5: Simultaneous Concurrent Viewers (UX-16)
     print(f"[Stage 5/6] ({path_slug}) Concurrent {concurrent_viewers}-viewer performance...")
     s5_key = f"comp_{path_slug}_conc"
-    pub5 = _start_ffmpeg_pub(spec, media_path, s5_key, duration + 16)
+    pub5 = _start_ffmpeg_pub(spec, media_path, s5_key, duration + 25, gop_frames=gop_frames, strict_gop=strict_gop)
     _wait_stream_ready(spec, s5_key, timeout_s=25)
     conc_procs: list[tuple[str, Path, subprocess.Popen[bytes]]] = []
     for idx in range(1, concurrent_viewers + 1):
@@ -367,7 +369,7 @@ def run_comprehensive_pipeline(
                 [py_exe, str(E2E_ROOT / "adapters" / "http_impairment_proxy.py"), "--port", "18080", "--upstream", "http://127.0.0.1:8080", "--kbps", str(kbps)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-            pub = _start_ffmpeg_pub(spec, media_path, stream_name, dur_s + 18)
+            pub = _start_ffmpeg_pub(spec, media_path, stream_name, dur_s + 18, gop_frames=gop_frames, strict_gop=strict_gop)
             _wait_stream_ready(spec, stream_name, timeout_s=20)
             vi = _run_viewer(py_exe, spec, player_url, f"http://127.0.0.1:18080/live/{stream_name}.m3u8", dur_s, viewer_file)
             time.sleep(max(8, dur_s // 2))
@@ -390,7 +392,7 @@ def run_comprehensive_pipeline(
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         s6b_key = f"comp_{path_slug}_imp_play"
-        pub6b = _start_ffmpeg_pub(spec, media_path, s6b_key, dyn_dur + 18)
+        pub6b = _start_ffmpeg_pub(spec, media_path, s6b_key, dyn_dur + 18, gop_frames=gop_frames, strict_gop=strict_gop)
         _wait_stream_ready(spec, s6b_key, timeout_s=20)
         vp_file = raw_player / "viewer_impaired_playable.json"
         v_start_mono = time.monotonic()
@@ -490,6 +492,8 @@ def main() -> int:
     parser.add_argument("--benchmark-set-id", default=None)
     parser.add_argument("--var-id", default=None)
     parser.add_argument("--var-value", default=None)
+    parser.add_argument("--gop-frames", type=int, default=30, help="Publisher keyframe interval in frames (default: 30).")
+    parser.add_argument("--strict-gop", action="store_true", help="Disable x264 scene-cut IDR insertion (-sc_threshold 0).")
     args = parser.parse_args()
 
     if args.ephemeral or args.run_dir is None:
@@ -511,6 +515,8 @@ def main() -> int:
                 benchmark_set_id=args.benchmark_set_id,
                 var_id=args.var_id,
                 var_value=args.var_value,
+                gop_frames=args.gop_frames,
+                strict_gop=args.strict_gop,
             )
             return 0 if status.get("state") == "complete" else 1
 
@@ -528,6 +534,8 @@ def main() -> int:
         benchmark_set_id=args.benchmark_set_id,
         var_id=args.var_id,
         var_value=args.var_value,
+        gop_frames=args.gop_frames,
+        strict_gop=args.strict_gop,
     )
     return 0 if status.get("state") == "complete" else 1
 

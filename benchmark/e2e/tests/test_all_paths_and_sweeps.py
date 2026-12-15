@@ -56,11 +56,12 @@ class AllPathsAndSweepsTests(unittest.TestCase):
         self.assertFalse(get_path_spec("whip_whep").supports_hls_proxy)
         self.assertEqual(get_path_spec("path_e_whep").playback_protocol, "whep")
         self.assertIn("srt://", get_path_spec("srt_hls").ingest_url("s1"))
-        self.assertEqual(get_path_spec("rtsp_hls").ingest_url("s1"), "rtsp://publisher:@127.0.0.1:8554/live/s1")
-        self.assertEqual(get_path_spec("rtsps_hls").ingest_url("s1"), "rtsps://publisher:@127.0.0.1:8322/live/s1")
-        self.assertEqual(get_path_spec("whip_hls").ingest_url("s1"), "http://127.0.0.1:8889/live/s1/whip")
-        self.assertEqual(get_path_spec("whip_whep").stream_url("s1"), "http://127.0.0.1:8889/live/s1/whep")
-        self.assertEqual(get_path_spec("path_e_whep").stream_url("s1"), "http://127.0.0.1:8889/live/s1/whep")
+        self.assertRegex(get_path_spec("rtsp_hls").ingest_url("s1"), r"^rtsp://[^@]+@127\.0\.0\.1:8554/live/s1$")
+        self.assertRegex(get_path_spec("rtsps_hls").ingest_url("s1"), r"^rtsps://[^@]+@127\.0\.0\.1:8322/live/s1$")
+        self.assertRegex(get_path_spec("whip_hls").ingest_url("s1"), r"^http://[^@]+@127\.0\.0\.1:8889/hls/s1/whip$")
+        self.assertRegex(get_path_spec("whip_whep").ingest_url("s1"), r"^http://[^@]+@127\.0\.0\.1:8889/rtc/s1/whip$")
+        self.assertEqual(get_path_spec("whip_whep").stream_url("s1"), "http://127.0.0.1:8889/rtc/s1/whep")
+        self.assertEqual(get_path_spec("path_e_whep").stream_url("s1"), "http://127.0.0.1:8889/hls/s1/whep")
 
     def test_path_b_pull_and_path_c_bridge_helpers(self) -> None:
         from unittest.mock import MagicMock, patch
@@ -78,17 +79,12 @@ class AllPathsAndSweepsTests(unittest.TestCase):
             cr._stop_proc((pub_b, bridge_b, pull_b))
             self.assertFalse(pull_b.pull_active)
 
-            # Path C / Path E HLS wires Opus->AAC bridge with -c:v copy
+            # Path C / Path E HLS relies on MediaMTX infra runOnAvailable bridge (no external host bridge)
             popen_mock.reset_mock()
             pub_c, bridge_c, pull_c = cr._start_ffmpeg_pub(get_path_spec("whip_hls"), Path("src.mkv"), "k2", 10)
-            self.assertIsNotNone(bridge_c)
+            self.assertIsNone(bridge_c)
             self.assertIsNone(pull_c)
-            self.assertEqual(popen_mock.call_count, 2)
-            bridge_cmd = popen_mock.call_args_list[1][0][0]
-            self.assertIn("rtsp://publisher:@127.0.0.1:8554/live/k2", bridge_cmd)
-            self.assertIn("rtmp://127.0.0.1:1935/live/k2", bridge_cmd)
-            self.assertIn("-c:v", bridge_cmd)
-            self.assertIn("aac", bridge_cmd)
+            self.assertEqual(popen_mock.call_count, 1)
 
     def test_declarative_variations_and_codec_filtering(self) -> None:
         reg = load_variations_registry()

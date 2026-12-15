@@ -1,5 +1,6 @@
 logLevel: info
 logDestinations: [stdout]
+writeQueueSize: 2048
 
 authMethod: internal
 authInternalUsers:
@@ -16,7 +17,7 @@ authInternalUsers:
     ips: []
     permissions:
       - action: read
-        path: ~^live/
+        path: ~^(live|hls|rtc)/
 
 api: false
 metrics: false
@@ -45,10 +46,27 @@ pathDefaults:
   overridePublisher: false
   record: false
   rtspTransport: tcp
-  forward:
-    - dest: rtmp://srs:1935/$MTX_PATH
 
 paths:
+  # Real-time WHIP -> WHEP only: no FFmpeg, no SRS forwarding.
+  "~^rtc/.+$":
+
+  # WHIP -> HLS (and optional WHEP dual): Opus->AAC via bundled FFmpeg -> SRS /live/<key>.
+  "~^hls/.+$":
+    runOnAvailable: >
+      sh -c 'exec ffmpeg -y -hide_banner -loglevel warning -nostdin
+      -rtsp_transport tcp -analyzeduration 1000000 -probesize 1000000
+      -i "rtsp://127.0.0.1:8554/$MTX_PATH"
+      -map 0:v:0 -map 0:a:0?
+      -c:v copy -c:a aac -b:a 128k -ar 48000
+      -f flv "rtmp://srs:1935/live/`printf %s $MTX_PATH | sed s,^hls/,,`"'
+    runOnAvailableRestart: true
+
+  # RTSP/RTSPS -> HLS (AAC already present): native RTMP forward, no FFmpeg needed.
+  "~^live/.+$":
+    forward:
+      - dest: rtmp://srs:1935/$MTX_PATH
+
   # Publisher Push: accepts RTSP/RTSPS publishers on any path and forwards to SRS.
   live/pull_rtsp:
     source: rtsp://replace-me:c1a7cff7973cc669c95eeb08e145a2d4e1a2057ce74e301353b3ab18dbe7b216@127.0.0.1:8554/live/src_rtsp

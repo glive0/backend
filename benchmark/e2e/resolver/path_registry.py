@@ -2,14 +2,37 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import yaml
 
 E2E_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = E2E_ROOT.parent.parent
 VAR_FIXTURES_ROOT = REPO_ROOT / "benchmark" / "media" / "fixtures" / "variations"
+
+
+def _get_mediamtx_credentials() -> tuple[str, str]:
+    """Load MediaMTX publish credentials from env or deploy/dev/.env without hardcoding secrets."""
+    user = (os.environ.get("MEDIAMTX_PUBLISH_USERNAME") or "").strip()
+    pwd = (os.environ.get("MEDIAMTX_PUBLISH_PASSWORD") or "").strip()
+    if not user and not pwd:
+        env_file = REPO_ROOT / "deploy" / "dev" / ".env"
+        if env_file.exists():
+            for raw in env_file.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k == "MEDIAMTX_PUBLISH_USERNAME":
+                    user = v
+                elif k == "MEDIAMTX_PUBLISH_PASSWORD":
+                    pwd = v
+    return (user or "publisher", pwd)
 
 
 @dataclass(frozen=True)
@@ -32,11 +55,15 @@ class PathSpec:
         if self.ingest_protocol == "srt":
             return f"srt://127.0.0.1:10080?streamid=#!::r=live/{stream_key},m=publish"
         if self.ingest_protocol == "rtsp":
-            return f"rtsp://publisher:@127.0.0.1:8554/live/{stream_key}"
+            u, p = _get_mediamtx_credentials()
+            return f"rtsp://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8554/live/{stream_key}"
         if self.ingest_protocol == "rtsps":
-            return f"rtsps://publisher:@127.0.0.1:8322/live/{stream_key}"
+            u, p = _get_mediamtx_credentials()
+            return f"rtsps://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8322/live/{stream_key}"
         if self.ingest_protocol == "whip":
-            return f"http://127.0.0.1:8889/live/{stream_key}/whip"
+            u, p = _get_mediamtx_credentials()
+            prefix = "rtc" if self.path_slug == "whip_whep" else "hls"
+            return f"http://{quote(u, safe='')}:{quote(p, safe='')}@127.0.0.1:8889/{prefix}/{stream_key}/whip"
         raise ValueError(f"Unsupported ingest_protocol: {self.ingest_protocol}")
 
     def stream_url(self, stream_key: str, base_override: str | None = None) -> str:
@@ -45,7 +72,8 @@ class PathSpec:
             return f"{base}/{stream_key}.m3u8"
         if self.playback_protocol == "whep":
             base = (base_override or "http://127.0.0.1:8889").rstrip("/")
-            return f"{base}/live/{stream_key}/whep"
+            prefix = "rtc" if self.path_slug == "whip_whep" else "hls"
+            return f"{base}/{prefix}/{stream_key}/whep"
         raise ValueError(f"Unsupported playback_protocol: {self.playback_protocol}")
 
 

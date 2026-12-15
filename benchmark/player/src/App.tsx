@@ -1,7 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { LiveVideoPlayer, LiveVideoSkin, Video } from '@videojs/react/live-video'
 import type { HlsJsAdapter } from '@videojs/hlsjs-video'
 import { formatTime, readMediaDiagnostics, type MediaDiagnostics } from './mediaDiagnostics'
+import {
+  attachHlsTelemetry,
+  createEmptyHlsPlaylistTelemetry,
+  parseHlsJsLatencyParams,
+  type HlsEngineLike,
+  type HlsPlaylistTelemetry,
+} from './hlsTelemetry'
 import { connectWhep, parseIceServersJson, validateHttpUrl } from './whep'
 import './App.css'
 import '@videojs/react/live-video/skin.css'
@@ -15,6 +22,8 @@ declare global {
       error: string
       diagnostics: MediaDiagnostics
     }
+    __MPL_HLS_ENGINE__?: HlsEngineLike
+    __MPL_HLS_TELEMETRY__?: HlsPlaylistTelemetry
   }
 }
 
@@ -170,7 +179,11 @@ function App() {
   const [diagnostics, setDiagnostics] = useState(() => readMediaDiagnostics(null))
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hlsAdapterRef = useRef<HlsJsAdapter | null>(null)
+  const attachedHlsEngineRef = useRef<HlsEngineLike | null>(null)
+  const detachHlsTelemetryRef = useRef<(() => void) | null>(null)
+  const hlsTelemetryRef = useRef<HlsPlaylistTelemetry>(createEmptyHlsPlaylistTelemetry())
   const playerStageRef = useRef<HTMLDivElement | null>(null)
+  const hlsJsConfig = useMemo(() => parseHlsJsLatencyParams(window.location.search), [])
 
   useEffect(() => {
     window.__PLAYER_DIAGNOSTICS__ = { protocol, active, status, error, diagnostics }
@@ -258,12 +271,40 @@ function App() {
     }
   }
 
+  const syncHlsTelemetry = useCallback(() => {
+    const engine = (active && protocol === 'hls' ? hlsAdapterRef.current?.engine ?? null : null) as HlsEngineLike | null
+    if (engine === attachedHlsEngineRef.current) return
+    detachHlsTelemetryRef.current?.()
+    detachHlsTelemetryRef.current = null
+    attachedHlsEngineRef.current = engine
+    if (engine) {
+      const freshTelemetry = createEmptyHlsPlaylistTelemetry()
+      hlsTelemetryRef.current = freshTelemetry
+      window.__MPL_HLS_ENGINE__ = engine
+      window.__MPL_HLS_TELEMETRY__ = freshTelemetry
+      detachHlsTelemetryRef.current = attachHlsTelemetry(engine, freshTelemetry)
+    } else {
+      window.__MPL_HLS_ENGINE__ = undefined
+    }
+  }, [active, protocol])
+
+  useEffect(() => {
+    syncHlsTelemetry()
+    return () => {
+      detachHlsTelemetryRef.current?.()
+      detachHlsTelemetryRef.current = null
+      attachedHlsEngineRef.current = null
+      window.__MPL_HLS_ENGINE__ = undefined
+    }
+  }, [syncHlsTelemetry, hlsUrl])
+
   const refreshDiagnostics = useCallback((element = videoRef.current) => {
+    syncHlsTelemetry()
     setDiagnostics(readMediaDiagnostics(
       element,
       hlsAdapterRef.current?.engineName ?? (protocol === 'whep' ? 'WebRTC' : 'N/A'),
     ))
-  }, [protocol])
+  }, [protocol, syncHlsTelemetry])
 
   const handleVideoElement = useCallback((element: HTMLVideoElement | null) => {
     videoRef.current = element
@@ -292,6 +333,10 @@ function App() {
     setActive(false)
     setStatus('idle')
     setError('')
+    detachHlsTelemetryRef.current?.()
+    detachHlsTelemetryRef.current = null
+    attachedHlsEngineRef.current = null
+    window.__MPL_HLS_ENGINE__ = undefined
     hlsAdapterRef.current = null
     refreshDiagnostics(null)
   }
@@ -483,6 +528,7 @@ function App() {
                             src: hlsUrl,
                             type: 'application/vnd.apple.mpegurl',
                             ...(playbackPreference === 'auto' ? {} : { preferPlayback: playbackPreference }),
+                            ...(hlsJsConfig ? { engine: { hlsJs: hlsJsConfig } } : {}),
                           }}
                           streamType="live"
                           autoPlay
