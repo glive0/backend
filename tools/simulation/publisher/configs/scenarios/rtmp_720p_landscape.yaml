@@ -1,0 +1,23 @@
+# Example Scenario: 720p30 Landscape RTMP -> SRS HLS
+publisher:
+  video:
+    resolution: "1280x720"
+    fps: 30
+    bitrate: "2500k"
+    codec: "h264"
+    gop_seconds: 2
+    profile: "high"
+    rate_control: "cbr"
+    orientation: "landscape"
+  audio:
+    codec: "aac"
+    bitrate: "128k"
+    sample_rate: 48000
+    channels: 2
+  transport:
+    protocol: "rtmp"
+
+execution:
+  path_slug: "rtmp_hls"
+  stream_key: "sim_rtmp_720p"
+  duration_seconds: 30

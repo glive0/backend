@@ -1,0 +1,11 @@
+# Profile 3: Medium – 480p30
+# Moderate bandwidth and practical mobile streaming quality comparisons.
+# Inherits configs/default.yaml and overrides only resolution and bitrate.
+
+publisher:
+  video:
+    resolution: "854x480"
+    bitrate: "1000k"
+
+execution:
+  stream_key: "sim_medium_480p30"

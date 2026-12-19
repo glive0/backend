@@ -1,0 +1,11 @@
+# Profile 2: Low – 360p30
+# Low-bandwidth conditions, constrained networks, and entry-level device scenarios.
+# Inherits configs/default.yaml and overrides only resolution and bitrate.
+
+publisher:
+  video:
+    resolution: "640x360"
+    bitrate: "600k"
+
+execution:
+  stream_key: "sim_low_360p30"

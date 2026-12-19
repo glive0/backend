@@ -60,9 +60,8 @@ services:
         bind:
           create_host_path: false
       - ${MEDIAMTX_CERT_DIR:?Set MEDIAMTX_CERT_DIR in the selected environment .env file}:/certs:ro
-    depends_on:
-      srs:
-        condition: service_healthy
+    tmpfs:
+      - /dev/shm/mediamtx-hls:rw,noexec,nosuid,nodev,size=${MEDIAMTX_HLS_TMPFS_SIZE:-512m},mode=1777
     networks:
       - media
     logging:

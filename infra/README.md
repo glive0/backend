@@ -6,11 +6,11 @@ Authoritative reference for the **MediaPipelineLayer** streaming infrastructure 
 
 ## 1. Infrastructure Overview
 
-- **SRS (Single Instance)** — `ossrs/srs:v7.0-b0@sha256:36c11cac65adac3e392da905d432df6a497e640ad58d177df958bf7e2e96386e`
-  - **Role:** Primary RTMP/RTMPS/SRT ingest, HLS packaging (`/dev/shm/srs-hls`, `hls_fragment 2s`, `hls_window 10s`), and HLS origin delivery (`:8080` HTTP / `:8088` HTTPS) for downstream Cloudflare R2/CDN delivery.
+- **SRS (Single Instance)** — `ossrs/srs:v7.0-b0@sha256:36c11cac65adac3e392da905d432df6a497e640ad58d177df958bf7e2e96386e` (Path A exclusively)
+  - **Role:** RTMP (`:1935`), RTMPS (`:1443`), and SRT (`:10080/udp`) ingest, HLS packaging (`/dev/shm/srs-hls`, `hls_fragment 2s`, `hls_window 16s`), and HLS origin delivery (`:8080` HTTP / `:8088` HTTPS) for downstream Cloudflare R2/CDN delivery.
   - **Config:** [srs.conf](file:///D:/oplbackend/infra/srs/config/srs.conf)
-- **MediaMTX (Single Instance)** — `bluenviron/mediamtx:1.20.0-ffmpeg@sha256:4be33da5a77ca41d9052b58a8fe4708c4908d901bd604253fa56dd3257833809`
-  - **Role:** RTSP/RTSPS ingest (`:8554` / `:8322`), WHIP ingest & WHEP playback (`:8889/tcp`, `:8189/udp`), RTMP forwarding (`rtmp://srs:1935/$MTX_PATH`) to SRS, and bundled FFmpeg (`8.1.2`) execution for WHIP-to-HLS (Opus → AAC) transcoding.
+- **MediaMTX (Single Instance)** — `bluenviron/mediamtx:1.20.0-ffmpeg@sha256:4be33da5a77ca41d9052b58a8fe4708c4908d901bd604253fa56dd3257833809` (Paths B, C, D)
+  - **Role:** RTSP/RTSPS ingest & on-demand pull (`:8554` / `:8322`), WHIP ingest & WHEP playback (`:8889/tcp`, `:8189/udp`), independent MediaMTX HLS generation (`/dev/shm/mediamtx-hls`, `:8888/tcp`, `hlsVariant: mpegts`), HTTP API (`:9997`) & Prometheus metrics (`:9998`), and bundled FFmpeg (`8.1.2`) execution for WHIP-to-HLS (Opus → AAC) internal audio conversion (`hls/<key>` → `whip_hls/<key>`). No normal production forwarding to SRS.
   - **Config:** [mediamtx.yml](file:///D:/oplbackend/infra/mediamtx/config/mediamtx.yml)
 - **Compose Structure:**
   - Base: [compose.yaml](file:///D:/oplbackend/compose.yaml) (`media` bridge network, tmpfs `/dev/shm/srs-hls`)
@@ -26,11 +26,11 @@ Authoritative reference for the **MediaPipelineLayer** streaming infrastructure 
 | **1. RTMP → HLS** | RTMP (`:1935`) | SRS | — | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
 | **2. RTMPS → HLS** | RTMPS (`:1443`) | SRS | — | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
 | **3. SRT → HLS** | SRT (`:10080/udp`) | SRS | — | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
-| **4. RTSP → HLS** | RTSP (`:8554`) | MediaMTX | RTMP forward → SRS | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
-| **5. RTSPS → HLS** | RTSPS (`:8322`) | MediaMTX | RTMP forward → SRS | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
-| **6. WHIP → HLS** | WHIP (`:8889/tcp`, `:8189/udp`) | MediaMTX | RTSP → bundled FFmpeg (`-c:v copy -c:a aac`) → SRS RTMP | SRS HLS (`:8080`) | HLS → Base Player | **PASS** |
-| **7. WHIP → WHEP** | WHIP (`:8889/tcp`, `:8189/udp`) | MediaMTX | — | MediaMTX WHEP (`:8889/tcp`, `:8189/udp`) | WHEP → Base Player | **PASS** |
-| **8. Simultaneous WHIP → HLS + WHEP** | One WHIP Publisher | MediaMTX | Branch A: bundled FFmpeg → SRS HLS<br>Branch B: MediaMTX WHEP | SRS HLS + MediaMTX WHEP | HLS + WHEP → Base Player | **PASS** |
+| **4. RTSP → HLS** | RTSP (`:8554`) | MediaMTX (`live/<key>`) | Direct MediaMTX HLS | MediaMTX HLS (`:8888`, `/dev/shm/mediamtx-hls/live/`) | HLS → Base Player | **PASS** |
+| **5. RTSPS → HLS** | RTSPS (`:8322`) | MediaMTX (`live/<key>`) | Direct MediaMTX HLS | MediaMTX HLS (`:8888`, `/dev/shm/mediamtx-hls/live/`) | HLS → Base Player | **PASS** |
+| **6. WHIP → HLS** | WHIP (`:8889/tcp`, `:8189/udp`) | MediaMTX (`hls/<key>`) | Internal FFmpeg (`-c:v copy -c:a aac`) → `whip_hls/<key>` | MediaMTX HLS (`:8888`, `/dev/shm/mediamtx-hls/whip_hls/`) | HLS → Base Player | **PASS** |
+| **7. WHIP → WHEP** | WHIP (`:8889/tcp`, `:8189/udp`) | MediaMTX (`rtc/<key>`) | — | MediaMTX WHEP (`:8889/tcp`, `:8189/udp`) | WHEP → Base Player | **PASS** |
+| **8. Simultaneous WHIP → HLS + WHEP** | One WHIP Publisher (`hls/<key>`) | MediaMTX | Branch A: Internal FFmpeg → `whip_hls/<key>` HLS<br>Branch B: Direct WHEP (`hls/<key>`) | MediaMTX HLS (`:8888`) + WHEP (`:8889`) | HLS + WHEP → Base Player | **Verified (see notes)** |
 
 ---
 
@@ -38,30 +38,22 @@ Authoritative reference for the **MediaPipelineLayer** streaming infrastructure 
 
 | Capability | SRS | MediaMTX |
 |---|---|---|
-| **RTMP ingest** | Supported and validated | Not used in current architecture |
-| **RTMPS ingest** | Supported and validated | Not used in current architecture |
-| **SRT ingest** | Supported and validated | Not used in current architecture |
-| **RTSP ingest** | Not used in current architecture | Supported and validated |
-| **RTSPS ingest** | Not used in current architecture | Supported and validated |
-| **WHIP ingest** | Not used in final selected route | Supported and validated |
-| **WHEP playback** | Not used in final selected route | Supported and validated |
-| **HLS packaging** | Supported and validated | Not used in current architecture |
-| **RTMP forwarding** | Receives forwarded stream | Supported and validated |
-| **RTSP stream exposure for FFmpeg** | Not applicable | Supported and validated |
-| **Opus-to-AAC conversion** | Not used in current architecture | Bundled FFmpeg processing path |
-| **Simultaneous HLS and WHEP delivery** | Participates through HLS branch | Coordinates both branches |
+| **RTMP / RTMPS / SRT ingest** | Supported and validated (Path A) | Not used |
+| **RTSP / RTSPS ingest** | Not used | Supported and validated (Path B) |
+| **WHIP ingest & WHEP playback** | Not used | Supported and validated (Paths C & D) |
+| **HLS packaging** | Path A (`/dev/shm/srs-hls`, `:8080`/`:8088`) | Paths B & C (`/dev/shm/mediamtx-hls`, `:8888`) |
+| **Opus-to-AAC audio conversion** | Not used | Bundled FFmpeg (`hls/<key>` → `whip_hls/<key>`) |
+| **Simultaneous WHIP → HLS + WHEP** | Not used | Single WHIP ingest (`hls/<key>`) feeds both |
 
 ---
 
 ## 4. Functional Validation Results
 
-All 10 pre-commit functional checks passed:
-- **RTMP / RTMPS / SRT → SRS → HLS:** PASS
-- **RTSP / RTSPS → MediaMTX → SRS → HLS:** PASS
-- **WHIP → MediaMTX → bundled FFmpeg → SRS → HLS:** PASS
-- **WHIP → MediaMTX → WHEP:** PASS
-- **Simultaneous WHIP → HLS + WHEP:** PASS
-- **Independent viewer reconnect & publisher stop/restart:** PASS
+- **Path A — RTMP / RTMPS / SRT → SRS → HLS:** PASS (`UX-02: 100.0%`, `0` errors)
+- **Path B — RTSP → MediaMTX → HLS:** PASS (`UX-02: 100.0%`, `0` errors, no SRS)
+- **Path C — WHIP → MediaMTX (`hls/<key>` → FFmpeg Opus→AAC → `whip_hls/<key>`) → HLS:** PASS (`UX-02: 100.0%`, `0` errors, no SRS)
+- **Path D — WHIP → MediaMTX (`rtc/<key>`) → WHEP:** PASS (`UX-02: 100.0%`, `0` errors, no FFmpeg/HLS/SRS)
+- **Simultaneous WHIP → WHEP + HLS (5-minute test):** PASS (`1` WHIP publisher, `1` FFmpeg process, `UX-02: 100.0%` on both legs, `0` decode errors, `0` orphan FFmpeg processes after disconnect)
 
 > **Scope note:** This is a functional integration validation only — not performance, load, scalability, high-availability, or capacity certification.
 
@@ -70,5 +62,5 @@ All 10 pre-commit functional checks passed:
 ## 5. Configuration & Security Notes
 
 - **Environment Overlays:** `deploy/dev/.env.example`, `deploy/staging/.env.example`, `deploy/production/.env.example` define environment-specific bind IPs (`SRS_BIND_ADDRESS`, `MEDIAMTX_BIND_ADDRESS`, `MEDIAMTX_WEBRTC_UDP_BIND_ADDRESS`) and WebRTC ICE candidates (`SRS_RTC_CANDIDATE`, `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS`).
-- **Authentication:** `mediamtx.yml` uses `authMethod: internal` with separate publisher (`publish` + `read`) and viewer (`read` scoped to `~^live/`) permissions. Production authentication integration remains a future task.
+- **Authentication:** `mediamtx.yml` uses `authMethod: internal` with separate `publisher` (`publish`, `read`, `api`, `metrics`) and `any` (`read` scoped to `~^(live|hls|whip_hls|rtc)/`) permissions. Production authentication integration remains a future task.
 - **Deployment Prerequisites:** Staging and production `.env` files must supply real host bind IPs, public WebRTC ICE host IPs, TLS certificates, and rotated credentials before deployment. Never commit private `.env` files or secrets.

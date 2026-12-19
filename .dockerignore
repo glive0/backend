@@ -1,0 +1,9 @@
+.git
+.github
+.code-review-graph
+docs
+tools
+**/.venv
+**/node_modules
+**/.env
+*.md

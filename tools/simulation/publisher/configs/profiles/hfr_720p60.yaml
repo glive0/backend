@@ -1,0 +1,11 @@
+# Profile 5: High Frame Rate – 720p60
+# Fast-motion content, frame throughput, encoding performance, and dropped-frame testing.
+# Inherits configs/default.yaml and overrides only fps and bitrate.
+
+publisher:
+  video:
+    fps: 60
+    bitrate: "4000k"
+
+execution:
+  stream_key: "sim_hfr_720p60"

@@ -1,0 +1,11 @@
+# Profile 4: High – 1080p30
+# Full HD quality, higher encoder workload, and bandwidth consumption.
+# Inherits configs/default.yaml and overrides only resolution and bitrate.
+
+publisher:
+  video:
+    resolution: "1920x1080"
+    bitrate: "4500k"
+
+execution:
+  stream_key: "sim_high_1080p30"

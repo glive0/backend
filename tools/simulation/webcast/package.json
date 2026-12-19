@@ -1,0 +1,18 @@
+{
+  "name": "opallive-webcast-publisher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal Eyevinn WHIP browser publisher add-on for OpalLive simulation",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174",
+    "build": "tsc && vite build"
+  },
+  "dependencies": {
+    "@eyevinn/whip-web-client": "^0.9.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.2.0"
+  }
+}

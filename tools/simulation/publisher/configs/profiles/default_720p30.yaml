@@ -1,0 +1,6 @@
+# Profile 1: Default – 720p30
+# Canonical baseline for protocol comparison and standard streaming tests.
+# Inherits all values from configs/default.yaml without encoding overrides.
+
+execution:
+  stream_key: "sim_default_720p30"
