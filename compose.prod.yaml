@@ -32,10 +32,6 @@ services:
         published: "8088"
         host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
         protocol: tcp
-      - target: 8000
-        published: "8000"
-        host_ip: "${SRS_BIND_ADDRESS:?Set SRS_BIND_ADDRESS in the production environment file}"
-        protocol: udp
 
   mediamtx:
     restart: always

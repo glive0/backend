@@ -1,0 +1,180 @@
+openapi: 3.1.0
+info:
+  title: OpalLive Control-Plane API (opal-api)
+  version: 0.1.0
+  description: |
+    Multi-tenant SaaS live-streaming control plane.
+    Authenticated via Keycloak OIDC/JWT (RS256) carrying `tenant_id`.
+    Data stores (MongoDB + Postgres) and message broker (NATS JetStream) plug in behind module interfaces.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: ops
+  - name: events
+  - name: internal
+components:
+  securitySchemes:
+    KeycloakJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    InternalHookToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      required: [status, code, message]
+      properties:
+        status: { type: integer }
+        code: { type: string }
+        message: { type: string }
+        requestId: { type: string }
+    Event:
+      type: object
+      required: [id, tenantId, title, status, streamKey, ingestProtocol, playbackMode]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [scheduled, live, reconnecting, ended] }
+        streamKey: { type: string }
+        ingestProtocol: { type: string, enum: [rtmp, rtmps, srt, rtsp, rtsps, whip] }
+        playbackMode: { type: string, enum: [hls, whep, dual] }
+        epoch: { type: integer }
+        connectionId: { type: string }
+        hlsSeq: { type: integer }
+        lastSegment: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+    StreamURLs:
+      type: object
+      required: [ingestUrl, mediaPath, originNode]
+      properties:
+        ingestUrl: { type: string }
+        hlsUrl: { type: string }
+        whepUrl: { type: string }
+        mediaPath: { type: string }
+        originNode: { type: string, enum: [srs, mediamtx] }
+    EventResponse:
+      type: object
+      required: [event, urls]
+      properties:
+        event: { $ref: "#/components/schemas/Event" }
+        urls: { $ref: "#/components/schemas/StreamURLs" }
+    CreateEventRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1 }
+        ingestProtocol: { type: string, enum: [rtmp, rtmps, srt, rtsp, rtsps, whip], default: rtmp }
+        playbackMode: { type: string, enum: [hls, whep, dual] }
+paths:
+  /healthz:
+    get:
+      tags: [ops]
+      summary: Liveness probe
+      responses:
+        "200": { description: Service is alive }
+  /readyz:
+    get:
+      tags: [ops]
+      summary: Readiness probe
+      responses:
+        "200": { description: Service is ready }
+        "503": { description: Dependency not ready }
+  /metrics:
+    get:
+      tags: [ops]
+      summary: Prometheus text metrics
+      responses:
+        "200": { description: Prometheus exposition format }
+  /v1/events:
+    post:
+      tags: [events]
+      security: [{ KeycloakJWT: [] }]
+      summary: Create a tenant-scoped live event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEventRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventResponse" }
+        "400": { description: Bad request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Unauthorized, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      tags: [events]
+      security: [{ KeycloakJWT: [] }]
+      summary: List events for the authenticated tenant
+      responses:
+        "200": { description: Event list }
+        "401": { description: Unauthorized }
+  /v1/events/{id}:
+    get:
+      tags: [events]
+      security: [{ KeycloakJWT: [] }]
+      summary: Get an event (tenant-isolated)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Event found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventResponse" }
+        "404": { description: Not found }
+  /v1/events/{id}/end:
+    post:
+      tags: [events]
+      security: [{ KeycloakJWT: [] }]
+      summary: End an event and deny future publishing
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Event ended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventResponse" }
+        "404": { description: Not found }
+  /internal/hooks/srs:
+    post:
+      tags: [internal]
+      security: [{ InternalHookToken: [] }]
+      summary: SRS on_publish / on_unpublish hook
+      responses:
+        "200": { description: Allowed }
+        "403": { description: Denied }
+  /internal/hooks/mediamtx/auth:
+    post:
+      tags: [internal]
+      security: [{ InternalHookToken: [] }]
+      summary: MediaMTX HTTP publish auth hook
+      responses:
+        "200": { description: Allowed }
+        "401": { description: Denied }
+  /internal/hooks/mediamtx/ready:
+    post:
+      tags: [internal]
+      security: [{ InternalHookToken: [] }]
+      summary: MediaMTX path ready/disconnect hook
+      responses:
+        "200": { description: Acknowledged }
+  /internal/streams/{streamKey}/state:
+    post:
+      tags: [internal]
+      security: [{ InternalHookToken: [] }]
+      summary: Update stream HLS sequence state from hls-agent
+      parameters:
+        - { name: streamKey, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated }
+        "404": { description: Stream not found }

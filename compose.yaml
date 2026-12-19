@@ -8,8 +8,6 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: ${SRS_MEMORY_LIMIT:-2g}
-    environment:
-      CANDIDATE: ${SRS_RTC_CANDIDATE:?Set SRS_RTC_CANDIDATE in the selected environment}
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -43,7 +41,7 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
-    mem_limit: 512m
+    mem_limit: ${MEDIAMTX_MEMORY_LIMIT:-512m}
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -64,6 +62,12 @@ services:
       - /dev/shm/mediamtx-hls:rw,noexec,nosuid,nodev,size=${MEDIAMTX_HLS_TMPFS_SIZE:-512m},mode=1777
     networks:
       - media
+    healthcheck:
+      test: ["CMD", "nc", "-z", "-w", "2", "127.0.0.1", "9997"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     logging:
       driver: json-file
       options:

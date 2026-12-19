@@ -31,10 +31,6 @@ services:
         published: "8088"
         host_ip: "${SRS_BIND_ADDRESS:-127.0.0.1}"
         protocol: tcp
-      - target: 8000
-        published: "8000"
-        host_ip: "${SRS_BIND_ADDRESS:-127.0.0.1}"
-        protocol: udp
 
   mediamtx:
     ports:
