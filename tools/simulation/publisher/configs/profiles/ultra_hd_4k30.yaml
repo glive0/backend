@@ -1,0 +1,11 @@
+# Profile 7: Ultra HD – 4K30
+# 4K publishing, high-resolution encoding workload, bandwidth requirements, and playback capability testing.
+# Inherits configs/default.yaml and overrides only resolution and bitrate.
+
+publisher:
+  video:
+    resolution: "3840x2160"
+    bitrate: "15000k"
+
+execution:
+  stream_key: "sim_ultra_hd_4k30"

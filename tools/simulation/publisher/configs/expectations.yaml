@@ -1,0 +1,92 @@
+# Proposed Expectation and Weightage Matrix for Viewer-Experience Scoring
+# Edit weights, expected targets, direction, or applicability independently of code.
+# Note: Initial proposed targets for HLS/WHEP; adjust as acceptance standards evolve.
+
+critical_failure_cap: 2.0
+
+grades:
+  - min_score: 9.0
+    label: "Excellent"
+  - min_score: 8.0
+    label: "Very Good"
+  - min_score: 7.0
+    label: "Good"
+  - min_score: 6.0
+    label: "Average"
+  - min_score: 5.0
+    label: "Below Average"
+  - min_score: 0.0
+    label: "Poor"
+
+metrics:
+  startup_time_ms:
+    weight: 12
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 3000.0
+    expected_whep: 3000.0
+
+  playback_success_rate_pct:
+    weight: 15
+    direction: "higher_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 99.0
+    expected_whep: 99.0
+
+  glass_to_glass_latency_ms:
+    weight: 18
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 5000.0
+    expected_whep: 1000.0
+
+  rebuffering_ratio_pct:
+    weight: 10
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 0.5
+    expected_whep: 0.5
+
+  rebuffering_count:
+    weight: 5
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 1.0
+    expected_whep: 1.0
+    rate_window_s: 600.0
+
+  playback_continuity_pct:
+    weight: 10
+    direction: "higher_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 99.0
+    expected_whep: 99.0
+
+  dropped_frame_ratio_pct:
+    weight: 8
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 1.0
+    expected_whep: 1.0
+
+  video_freeze_duration_ms:
+    weight: 7
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 500.0
+    expected_whep: 500.0
+
+  av_sync_ms:
+    weight: 5
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 80.0
+    expected_whep: 80.0
+    use_abs: true
+
+  recovery_time_ms:
+    weight: 10
+    direction: "lower_is_better"
+    applicability: ["hls", "whep"]
+    expected_hls: 2000.0
+    expected_whep: 2000.0

@@ -1,58 +1,19 @@
-# MediaMTX RTSP/RTSPS gateway
+# MediaMTX Streaming Server (Paths B, C, and D)
 
-MediaMTX is a dedicated RTSP/RTSPS publisher gateway, not a viewer playback
-server. It uses the official `bluenviron/mediamtx:1.20.0` image pinned to
-manifest digest
-`sha256:86e63af28616d5e5a18540d7b031b6510bd4cbf1a3c7d224f9e2976f02aefbfb`.
-The release-matched configuration is
-[`config/mediamtx.yml`](config/mediamtx.yml). No custom image or external
-relay process is used.
+MediaMTX handles **RTSP/RTSPS → HLS (Path B)**, **WHIP → HLS (Path C)**, and **WHIP → WHEP (Path D)** independently without forwarding streams to SRS. It uses `bluenviron/mediamtx:1.20.0-ffmpeg` pinned to `sha256:4be33da5a77ca41d9052b58a8fe4708c4908d901bd604253fa56dd3257833809` with [`config/mediamtx.yml`](config/mediamtx.yml).
 
-## Topology and responsibilities
+## Topology and path separation
 
 ```text
-RTSP publisher :8554 ─┐
-                      ├─> MediaMTX ── native RTMP on private Compose network ──> SRS :1935
-RTSPS publisher :8322 ┘                                                        │
-                                                                               ├─ HLS :8080 / :8088
-                                                                               └─ WHEP :1985 / :1990 + ICE/UDP :8000
+RTSP :8554 / RTSPS :8322  ──► MediaMTX (live/<key>)      ──► MediaMTX HLS :8888 (/dev/shm/mediamtx-hls/live/)
+WHIP :8889                ──► MediaMTX (rtc/<key>)       ──► WHEP :8889 + UDP :8189 (no FFmpeg, no HLS)
+WHIP :8889                ──► MediaMTX (hls/<key>)       ──┬► WHEP :8889 (original H.264 + Opus)
+                                                           └► FFmpeg (H.264 copy, Opus→AAC) ──► whip_hls/<key> ──► MediaMTX HLS :8888
 ```
 
-MediaMTX publishes only TCP 8554 and 8322 for its gateway role. It has no
-public RTMP, HLS, WebRTC, SRT, MoQ, control API, metrics, or recording
-listener. Both containers share the project-scoped `media` Docker network.
-SRS RTMP 1935 is published separately for direct RTMP ingest/baseline testing;
-the gateway forwards directly to `srs:1935` inside the network.
-
-## Publisher path and forwarding
-
-MediaMTX 1.20.0 supports `pathDefaults.forward` with native RTMP destinations.
-The configured destination is:
-
-```yaml
-forward:
-  - dest: rtmp://srs:1935/$MTX_PATH
-```
-
-The path variable preserves the complete publisher path. For example:
-
-| Publisher URL | SRS ingest URL | HLS playback URL |
-| --- | --- | --- |
-| `rtsp://<user>:<password>@<host>:8554/live/camera-1` | `rtmp://srs:1935/live/camera-1` | `https://<host>:8088/live/camera-1.m3u8` |
-| `rtsps://<user>:<password>@<host>:8322/live/camera-1` | `rtmp://srs:1935/live/camera-1` | `https://<host>:8088/live/camera-1.m3u8` |
-
-Each distinct `<app>/<stream>` path forwards independently, so paths such as
-`live/camera-1` and `live/camera-2` do not collide. A second publisher cannot
-replace an active publisher on the same path. MediaMTX's native forwarder
-retries a failed destination every five seconds and starts a new forward
-when a publisher reconnects. It preserves codecs as far as RTMP and the
-receiving SRS configuration allow; it does not transcode.
-
-These settings are from the pinned v1.20.0 configuration and forward
-implementation, not a newer release:
-[configuration](https://github.com/bluenviron/mediamtx/blob/v1.20.0/mediamtx.yml),
-[forwarding reference](https://github.com/bluenviron/mediamtx/blob/v1.20.0/docs/2-features/11-forward.md),
-[RTMP destination test](https://github.com/bluenviron/mediamtx/blob/v1.20.0/internal/forward/manager_test.go).
+- **HLS (`:8888`):** `hlsVariant: mpegts`, `hlsSegmentDuration: 2s`, `hlsSegmentCount: 8`, `hlsDirectory: /dev/shm/mediamtx-hls`, `hlsAlwaysRemux: false`, `hlsMuxerCloseAfter: 60s`.
+- **API (`:9997`) & Metrics (`:9998`):** Enabled with `authMethod: internal` (`publisher` role holds `api` and `metrics` permissions).
+- **No SRS forwarding:** `pathDefaults` has no `forward` or `runOnAvailable`; FFmpeg is scoped strictly to `~^hls/.+$`.
 
 ## RTSP, RTSPS, and authentication
 

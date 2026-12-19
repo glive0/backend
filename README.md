@@ -1,9 +1,9 @@
 # Media Infrastructure
 
 Media Infrastructure is a backend monorepo for Development, Staging, and
-Production. SRS is the primary media server; MediaMTX is the dedicated
-RTSP/RTSPS publisher gateway. No backend application, placeholder services,
-or custom container images are included.
+Production with separated responsibilities between **SRS** (Path A: RTMP/RTMPS/SRT → HLS)
+and **MediaMTX** (Paths B, C, D: RTSP/RTSPS → HLS, WHIP → HLS, WHIP → WHEP).
+No backend application, placeholder services, or custom container images are included.
 
 > **Status:** The repository and deployment architecture are prepared, but
 > this is not a production-ready deployment. Production hosts, network rules,
@@ -69,24 +69,19 @@ configure them.
 The topology is:
 
 ```text
-RTSP :8554 / RTSPS :8322
-          │
-          ▼
-      MediaMTX ── native RTMP over private Compose network ──► SRS :1935
-                                                               │
-                               ┌───────────────────────────────┼──────────────┐
-                               ▼                               ▼              ▼
-                          HLS :8080/8088               WHIP/WHEP API    ICE/UDP :8000
-                                                       :1985/:1990
+RTMP :1935 / RTMPS :1443 / SRT :10080 ──► SRS       ──► SRS HLS :8080/:8088 (/dev/shm/srs-hls)
+
+RTSP :8554 / RTSPS :8322              ──► MediaMTX  ──► MediaMTX HLS :8888 (/dev/shm/mediamtx-hls/live)
+WHIP :8889 (rtc/<key>)                ──► MediaMTX  ──► WHEP :8889 + UDP :8189
+WHIP :8889 (hls/<key>)                ──► MediaMTX  ──┬► WHEP :8889 + UDP :8189 (H.264 + Opus)
+                                                        └► FFmpeg (Opus→AAC) ──► whip_hls/<key> ──► MediaMTX HLS :8888
 ```
 
 SRS uses the official
 `ossrs/srs:v7.0-b0@sha256:36c11cac65adac3e392da905d432df6a497e640ad58d177df958bf7e2e96386e`
 image. MediaMTX uses the official
-`bluenviron/mediamtx:1.20.0@sha256:86e63af28616d5e5a18540d7b031b6510bd4cbf1a3c7d224f9e2976f02aefbfb`
-image. Both manifest digests were checked against Docker Hub on 2026-12-07.
-All environments use these same immutable references; neither image is
-rebuilt.
+`bluenviron/mediamtx:1.20.0-ffmpeg@sha256:4be33da5a77ca41d9052b58a8fe4708c4908d901bd604253fa56dd3257833809`
+image. All environments use these same immutable references; neither image is rebuilt.
 
 SRS owns RTMP/RTMPS, SRT, WHIP, HLS, and WHEP/WebRTC. MediaMTX accepts
 RTSP/RTSPS **Publisher Push** on TCP 8554/8322 and supports **Media Pull**

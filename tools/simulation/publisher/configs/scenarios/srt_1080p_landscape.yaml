@@ -1,0 +1,25 @@
+# Example Scenario: 1080p30 Landscape SRT -> SRS HLS
+publisher:
+  video:
+    resolution: "1920x1080"
+    fps: 30
+    bitrate: "4500k"
+    codec: "h264"
+    gop_seconds: 2
+    profile: "high"
+    rate_control: "cbr"
+    orientation: "landscape"
+  audio:
+    codec: "aac"
+    bitrate: "128k"
+    sample_rate: 48000
+    channels: 2
+  transport:
+    protocol: "srt"
+  srt:
+    latency_ms: 120
+
+execution:
+  path_slug: "srt_hls"
+  stream_key: "sim_srt_1080p"
+  duration_seconds: 30

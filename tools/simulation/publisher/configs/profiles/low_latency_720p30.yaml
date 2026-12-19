@@ -1,0 +1,10 @@
+# Profile 6: Low Latency – 720p30
+# Startup and live-latency optimization while measuring playback stability.
+# Inherits configs/default.yaml and overrides only gop_seconds.
+
+publisher:
+  video:
+    gop_seconds: 1
+
+execution:
+  stream_key: "sim_low_latency_720p30"

@@ -1,0 +1,52 @@
+# Canonical 20-parameter Publisher Simulation defaults
+# Aligned with RootEncoder (Android) and HaishinKit (iOS) capabilities.
+# This file defines the Default – 720p30 baseline.
+# All other publisher profiles inherit these defaults and override only required values.
+
+publisher:
+  video:
+    resolution: "1280x720"     # 1. Resolution (WxH; auto-swapped when orientation=portrait if W>H)
+    fps: 30                     # 2. Frame rate (15, 24, 25, 30, 60)
+    bitrate: "2500k"            # 3. Video bitrate (e.g. 500k, 2500k, 4500k)
+    codec: "h264"               # 5. Video codec: h264 | h265 (RootEncoder & HaishinKit supported)
+    gop_seconds: 2              # 10. Keyframe / GOP interval in seconds
+    profile: "main"             # 11. Video profile: baseline | main | high
+    rate_control: "cbr"         # 12. Rate control: cbr | vbr
+    encoder: "software"         # 13. Encoder type: software | nvenc | qsv | amf
+    b_frames: 0                 # B-frame count (0 recommended for predictable live latency)
+    pixel_format: "yuv420p"     # Pixel format (standard 8-bit 4:2:0 compatibility)
+    orientation: "landscape"    # 16. Video orientation: landscape | portrait
+    scaling: true               # 18. Video scaling enabled/disabled
+    enabled: true               # 20. Video track enabled/disabled
+
+  audio:
+    codec: "aac"                # 6. Audio codec: aac | opus (RootEncoder & HaishinKit supported)
+    bitrate: "128k"             # 7. Audio bitrate (e.g. 64k, 96k, 128k, 192k)
+    sample_rate: 48000          # 8. Audio sample rate Hz (8000, 16000, 22050, 32000, 44100, 48000)
+    channels: 2                 # 9. Audio channels: 1 (mono) | 2 (stereo)
+    profile: "aac_low"          # AAC profile (AAC-LC; ignored when audio.codec=opus)
+    enabled: true               # 19. Audio track enabled/disabled
+
+  abr:
+    enabled: false              # 4. Dynamic bitrate / ABR (disabled by default per simulation scope)
+    min_bitrate: "500k"
+    max_bitrate: "4000k"
+    initial_bitrate: "2500k"
+
+  transport:
+    protocol: "rtmp"            # 14. Transport protocol: rtmp | rtmps | srt | rtsp | rtsps | whip
+    url: ""                     # 17. Publishing URL (empty = auto-resolve from path_registry + stream_key)
+
+    srt:
+      latency_ms: 120           # 15. SRT latency in milliseconds
+
+execution:
+  stream_key: "sim_stream_001"
+  path_slug: ""                 # Optional explicit path_slug (e.g. rtmp_hls, srt_hls, rtsp_hls, whip_hls, whip_whep)
+  duration_seconds: 30
+  strict_gop: true
+  loop_media: true
+  media_id: ""                  # Optional manifest.json asset id (e.g. Media-01, ext-360p30, ext-1080p30)
+  media_path: ""                # Optional explicit local file path
+  media_url: ""                 # Optional web URL to download if media is not present locally
+  download_if_missing: true

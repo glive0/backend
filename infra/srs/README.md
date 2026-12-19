@@ -2,40 +2,26 @@
 
 ## 1. Overview
 
-SRS is the primary media server. It accepts direct RTMP, RTMPS, SRT, and
-WHIP publishing, packages streams for HLS, and provides WHEP signaling and
-WebRTC playback.
+SRS (`ossrs/srs:v7.0-b0`) owns **Path A** exclusively: it accepts direct RTMP, RTMPS, and SRT publishing and packages streams for HLS delivery (`/dev/shm/srs-hls`, `:8080` HTTP / `:8088` HTTPS).
 
-MediaMTX is a dedicated RTSP/RTSPS publisher gateway. It accepts RTSP or
-RTSPS publishers and forwards each stream to SRS over the Compose network
-using native RTMP. SRS remains responsible for viewer playback.
-
-The flow is:
-
-1. Publishers send media directly to SRS, or publish RTSP/RTSPS through
-   MediaMTX.
-2. MediaMTX forwards RTSP/RTSPS streams to SRS as RTMP without transcoding.
-3. SRS provides HLS and WHEP/WebRTC playback.
+MediaMTX (`bluenviron/mediamtx:1.20.0-ffmpeg`) independently owns **Paths B, C, and D** (RTSP/RTSPS → MediaMTX HLS, WHIP → MediaMTX HLS via internal Opus-to-AAC FFmpeg conversion, and WHIP → WHEP). There is no normal production forwarding between MediaMTX and SRS.
 
 ## 2. Architecture and Responsibilities
 
 | Component | Responsibilities |
 | --- | --- |
-| **SRS** | Primary media server; direct RTMP/RTMPS, SRT, and WHIP ingest; HLS packaging and delivery; WHEP/WebRTC playback; RTMP-to-RTC and RTC-to-RTMP bridging; SRT-to-RTMP protocol conversion. |
-| **MediaMTX** | RTSP/RTSPS publisher gateway only; accepts RTSP/RTSPS publishers and forwards streams to SRS over native RTMP. It is not a viewer playback server. |
+| **SRS** | Path A media server: direct RTMP (`:1935`), RTMPS (`:1443`), and SRT (`:10080/udp`) ingest; HLS packaging (`/dev/shm/srs-hls`, `hls_fragment 2`, `hls_window 16`) and HTTP/HTTPS HLS delivery (`:8080`/`:8088`). |
+| **MediaMTX** | Paths B, C, D server: RTSP/RTSPS ingest & on-demand pull (`:8554`/`:8322`), WHIP ingest & WHEP playback (`:8889`), independent HLS packaging (`/dev/shm/mediamtx-hls`, `:8888`), and audio-only Opus→AAC conversion for WHIP-to-HLS. |
 
 ```mermaid
 flowchart LR
-    pubDirect["RTMP / RTMPS / SRT / WHIP publishers"] --> SRS["SRS primary media server"]
-    pubRTSP["RTSP / RTSPS publishers"] --> MTX["MediaMTX publisher gateway"]
-    MTX -->|"Native RTMP on Compose network"| SRS
-    SRS -->|"HLS over HTTP / HTTPS"| HLS["HLS clients (including lab Base Player)"]
-    SRS -->|"WHEP signaling over HTTP / HTTPS"| WHEP["WebRTC viewers"]
-    SRS -->|"WebRTC media over UDP 8000"| WHEP
+    pubA["RTMP / RTMPS / SRT publishers"] --> SRS["SRS (Path A)"]
+    SRS -->|"HLS :8080 / :8088 (/dev/shm/srs-hls)"| HLS_A["HLS clients / CDN"]
+    pubB["RTSP / RTSPS publishers"] --> MTX["MediaMTX (Paths B, C, D)"]
+    pubCD["WHIP publishers"] --> MTX
+    MTX -->|"HLS :8888 (/dev/shm/mediamtx-hls)"| HLS_BC["HLS clients / CDN"]
+    MTX -->|"WHEP :8889 + UDP :8189"| WHEP["WebRTC viewers"]
 ```
-
-RTSP and RTSPS are not native SRS ingest protocols in this deployment.
-MediaMTX owns those publisher connections and forwards them to SRS.
 
 ## 3. Supported Ingest Protocols
 
@@ -82,8 +68,7 @@ viewer page is served over HTTPS. The configured RTC candidate must advertise
 an address reachable by viewers, and UDP 8000 must be reachable through the
 applicable network firewalls.
 
-The HLS configuration uses a 2-second fragment duration and a 10-second
-playlist window. Those settings do not guarantee end-to-end latency.
+The HLS configuration uses `hls_fragment 2` and `hls_window 16` (`hls_wait_keyframe on`, `hls_ctx off`, `hls_ts_ctx off`, `hls_cleanup on`, `hls_dispose 120`, `hls_dts_directly on`). Those settings do not guarantee end-to-end latency.
 Generated HLS files are written to `/dev/shm/srs-hls`, a RAM-backed Compose
 tmpfs; they are ephemeral and are not durable storage.
 

@@ -22,3 +22,15 @@ infra/mediamtx/certificates/*
 # Added by code-review-graph; keep the shared parser config, not local graph data.
 .code-review-graph/*
 !.code-review-graph/languages.toml
+
+# Simulation & local build/runtime artifacts
+tools/simulation/media/derived/
+tools/simulation/runs/
+tools/simulation/e2e/.venv/
+tools/simulation/e2e/.env
+tools/simulation/viewer/node_modules/
+tools/simulation/viewer/dist/
+tools/simulation/webcast/node_modules/
+tools/simulation/webcast/dist/
+__pycache__/
+*.pyc

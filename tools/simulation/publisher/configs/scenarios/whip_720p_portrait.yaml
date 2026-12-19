@@ -1,0 +1,23 @@
+# Example Scenario: 720p30 Portrait WHIP -> MediaMTX (WHEP + HLS)
+publisher:
+  video:
+    resolution: "720x1280"
+    fps: 30
+    bitrate: "2000k"
+    codec: "h264"
+    gop_seconds: 1
+    profile: "main"
+    rate_control: "cbr"
+    orientation: "portrait"
+  audio:
+    codec: "opus"
+    bitrate: "128k"
+    sample_rate: 48000
+    channels: 2
+  transport:
+    protocol: "whip"
+
+execution:
+  path_slug: "whip_hls"
+  stream_key: "sim_whip_portrait"
+  duration_seconds: 30
